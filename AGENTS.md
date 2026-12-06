@@ -1,0 +1,125 @@
+# AGENTS.md — VoxelGame
+
+## Project overview
+
+VoxelGame is a commercial voxel sandbox project built with Java and LibGDX.
+
+The current priority is to develop a lightweight, reusable voxel engine independently from game-specific logic.
+
+Multiplayer, modding and community-created content are long-term goals, not current implementation requirements.
+
+## Technology stack
+
+- Development JDK: Java 21.
+- Framework: LibGDX 1.14.2.
+- Rendering: OpenGL.
+- Build system: Gradle.
+- Version control: Git.
+- Development environment: Linux and Eclipse.
+- Target platforms: Desktop and Android.
+
+Verify the existing Gradle configuration and Android Java compatibility before making changes.
+
+Do not upgrade dependencies without approval.
+
+## Project modules
+
+The intended project structure is:
+
+- `engine`: reusable voxel engine.
+- `core`: game-specific logic and integration with the engine.
+- `lwjgl3`: desktop launcher.
+- `android`: Android launcher.
+
+The engine must not depend on core or platform launcher modules.
+
+Keep platform-specific code outside the engine.
+
+Preserve the existing project structure unless a change is explicitly requested.
+
+## Current development phase
+
+Focus on establishing the foundations of the voxel engine.
+
+Initial objectives:
+
+- Create an independent engine module.
+- Preserve the existing working 3D prototype.
+- Implement a finite voxel world incrementally.
+- Separate world data from rendering.
+- Prepare the foundations for chunks, meshes and collision detection.
+
+Implement only the objective requested by the developer.
+
+Do not implement infinite worlds, networking, modding, survival mechanics or community services during this phase unless explicitly requested.
+
+## Architecture guidelines
+
+- Prefer simple and maintainable solutions.
+- Separate simulation from rendering.
+- World data must not require an OpenGL context.
+- Keep reusable engine logic independent from game-specific behavior.
+- Prefer composition over deep inheritance.
+- Avoid unnecessary abstractions and design patterns.
+- Manage LibGDX native resources correctly.
+- Keep OpenGL operations on the rendering thread.
+- Do not create one renderable object per voxel.
+
+The engine should eventually support headless world simulation without requiring a graphical application.
+
+Do not introduce networking abstractions prematurely.
+
+## Development constraints
+
+The development computer has 4 GB of RAM.
+
+- Keep dependencies minimal.
+- Avoid unnecessary background processes.
+- Avoid excessive Gradle parallelism.
+- Use memory-conscious data structures.
+- Avoid premature optimization.
+- Prioritize correctness and simplicity.
+
+## Coding conventions
+
+- Use descriptive English names for classes, methods and variables.
+- Follow standard Java conventions.
+- Keep classes focused on their responsibilities.
+- Document non-obvious behavior.
+- Follow existing project conventions.
+
+Communicate with the developer in Spanish.
+
+## Development workflow
+
+For each task:
+
+1. Inspect the relevant existing code.
+2. Identify the files that need modification.
+3. Implement the smallest complete solution.
+4. Preserve existing working functionality.
+5. Compile and run relevant tests using the Gradle wrapper.
+6. Review the resulting Git diff.
+7. Report changes, verification results and known limitations.
+
+Request approval before major architectural changes, new dependencies, destructive operations, commits or pushes.
+
+Never discard uncommitted user changes.
+
+Do not claim that tests or graphical verification were performed unless they actually were.
+
+## Commercial requirements
+
+Use original or appropriately licensed code and assets.
+
+Do not copy proprietary source code or assets from other games.
+
+The engine and game licensing strategy remains undecided.
+
+## Scope control
+
+Do not implement future features without explicit authorization.
+
+Do not create empty systems, interfaces or packages merely to anticipate future requirements.
+
+Stop after completing the requested task.
