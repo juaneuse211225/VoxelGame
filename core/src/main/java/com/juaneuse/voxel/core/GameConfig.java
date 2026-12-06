@@ -1,0 +1,25 @@
+package com.juaneuse.voxel.core;
+
+public final class GameConfig {
+	private GameConfig() {
+		
+	}
+	
+	public static final String TITLE = "VoxelGame";
+	
+	public static final int WIN_WIDTH = 1280;
+	public static final int WIN_HEIGTH = 720;
+	
+	public static final float FIELD_OF_VIEW  = 67f;
+	
+	public static final float NEAR_PLANE = 0.1f;
+	public static final float FAR_PLANE = 300f;
+	
+	public static final int WORLD_WIDTH = 16;
+	public static final int WORLD_HEIGTH = 1;
+	public static final int WORLD_DEPTH = 16;
+	
+	public static final float PLAYER_SPEED = 5f;
+	public static final float MOUSE_SENSITIVITY = 0.15f;
+	
+}
