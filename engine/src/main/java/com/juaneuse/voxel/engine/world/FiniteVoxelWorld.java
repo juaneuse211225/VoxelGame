@@ -3,11 +3,16 @@ package com.juaneuse.voxel.engine.world;
 /** A fixed-size grid of block IDs, with coordinates starting at zero. */
 public final class FiniteVoxelWorld {
     public static final byte AIR_ID = 0;
+    public static final int CHUNK_SIZE = 16;
 
     private final int width;
     private final int height;
     private final int depth;
-    private final byte[] blockIds;
+    private final int chunksX;
+    private final int chunksY;
+    private final int chunksZ;
+    // An unallocated chunk consists entirely of air.
+    private final byte[][] chunks;
 
     public FiniteVoxelWorld(int width, int height, int depth) {
         if (width <= 0 || height <= 0 || depth <= 0) {
@@ -22,7 +27,22 @@ public final class FiniteVoxelWorld {
         this.width = width;
         this.height = height;
         this.depth = depth;
-        blockIds = new byte[(int) (layerSize * depth)];
+        chunksX = 1 + (width - 1) / CHUNK_SIZE;
+        chunksY = 1 + (height - 1) / CHUNK_SIZE;
+        chunksZ = 1 + (depth - 1) / CHUNK_SIZE;
+        chunks = new byte[chunksX * chunksY * chunksZ][];
+    }
+
+    public int getChunksX() {
+        return chunksX;
+    }
+
+    public int getChunksY() {
+        return chunksY;
+    }
+
+    public int getChunksZ() {
+        return chunksZ;
     }
 
     public int getWidth() {
@@ -48,17 +68,32 @@ public final class FiniteVoxelWorld {
         if (!isInside(x, y, z)) {
             return AIR_ID;
         }
-        return blockIds[indexOf(x, y, z)];
+        byte[] chunk = chunks[chunkIndex(x, y, z)];
+        return chunk == null ? AIR_ID : chunk[localIndex(x, y, z)];
     }
 
     /** Ignores writes outside the world. */
     public void setBlockId(int x, int y, int z, byte blockId) {
-        if (isInside(x, y, z)) {
-            blockIds[indexOf(x, y, z)] = blockId;
+        if (!isInside(x, y, z)) {
+            return;
         }
+        int index = chunkIndex(x, y, z);
+        byte[] chunk = chunks[index];
+        if (chunk == null) {
+            if (blockId == AIR_ID) {
+                return;
+            }
+            chunk = new byte[CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE];
+            chunks[index] = chunk;
+        }
+        chunk[localIndex(x, y, z)] = blockId;
     }
 
-    private int indexOf(int x, int y, int z) {
-        return (z * height + y) * width + x;
+    private int chunkIndex(int x, int y, int z) {
+        return ((z / CHUNK_SIZE) * chunksY + y / CHUNK_SIZE) * chunksX + x / CHUNK_SIZE;
+    }
+
+    private static int localIndex(int x, int y, int z) {
+        return ((z % CHUNK_SIZE) * CHUNK_SIZE + y % CHUNK_SIZE) * CHUNK_SIZE + x % CHUNK_SIZE;
     }
 }

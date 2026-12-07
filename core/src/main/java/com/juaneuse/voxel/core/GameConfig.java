@@ -16,7 +16,7 @@ public final class GameConfig {
 	public static final float FAR_PLANE = 300f;
 	
 	public static final int WORLD_WIDTH = 16;
-	public static final int WORLD_HEIGTH = 1;
+	public static final int WORLD_HEIGTH = 16;
 	public static final int WORLD_DEPTH = 16;
 	
 	public static final float PLAYER_SPEED = 5f;

@@ -14,10 +14,16 @@ public class World {
 		generateInitialTerrain();
 	}
 
+	public FiniteVoxelWorld getVoxelWorld() {
+		return blocks;
+	}
+
 	private void generateInitialTerrain() {
-		for (int x = 0; x < blocks.getWidth(); x++) {
-			for (int z = 0; z < blocks.getDepth(); z++) {
-				blocks.setBlockId(x, 0, z, BlockType.GRASS.getId());
+		for (int z = 0; z < blocks.getDepth(); z++) {
+			for (int y = 0; y < blocks.getHeight(); y++) {
+				for (int x = 0; x < blocks.getWidth(); x++) {
+					blocks.setBlockId(x, y, z, BlockType.GRASS.getId());
+				}
 			}
 		}
 	}

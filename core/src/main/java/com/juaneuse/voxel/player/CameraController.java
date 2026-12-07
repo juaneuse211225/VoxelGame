@@ -14,8 +14,8 @@ public class CameraController {
     private final Vector3 movement = new Vector3();
     private final Vector3 right = new Vector3();
 
-    private float yaw = -90f;
-    private float pitch = 0f;
+    private float yaw = -135f;
+    private float pitch = -17f;
 
     private boolean cursorCaptured = true;
 
@@ -27,7 +27,7 @@ public class CameraController {
             Gdx.graphics.getHeight()
         );
 
-        camera.position.set(8f, 3f, 20f);
+        camera.position.set(29f, 18.5f, 29f);
 
         camera.near = GameConfig.NEAR_PLANE;
         camera.far = GameConfig.FAR_PLANE;

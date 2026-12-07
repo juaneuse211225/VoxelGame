@@ -1,2 +1,18 @@
 [compileJava, compileTestJava]*.options*.encoding = 'UTF-8'
 eclipse.project.name = appName + '-engine'
+
+sourceSets {
+  verification {
+    compileClasspath += sourceSets.main.output
+    runtimeClasspath += sourceSets.main.output
+  }
+}
+
+def verifyVoxelGeometry = tasks.register('verifyVoxelGeometry', JavaExec) {
+  group = 'verification'
+  description = 'Checks finite voxel storage and chunk geometry without a graphics context.'
+  classpath = sourceSets.verification.runtimeClasspath
+  mainClass = 'com.juaneuse.voxel.engine.VoxelGeometryChecks'
+  maxHeapSize = '64m'
+}
+check.dependsOn verifyVoxelGeometry
