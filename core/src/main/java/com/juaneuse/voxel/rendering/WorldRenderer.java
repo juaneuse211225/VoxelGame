@@ -1,7 +1,9 @@
 package com.juaneuse.voxel.rendering;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
@@ -13,24 +15,27 @@ import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.juaneuse.voxel.engine.mesh.ChunkMesher;
 import com.juaneuse.voxel.engine.mesh.MeshData;
+import com.juaneuse.voxel.engine.world.ChunkPos;
 import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
 import com.juaneuse.voxel.world.World;
 
 public class WorldRenderer {
     private final Environment lighting = new Environment();
     private final Material material = new Material(ColorAttribute.createDiffuse(0.25f, 0.65f, 0.20f, 1f));
-    private final List<ChunkMesh> chunks = new ArrayList<>();
+    private final Map<ChunkPos, ChunkMesh> chunks = new HashMap<>();
+    private final Set<ChunkPos> failedChunks = new HashSet<>();
     private final ModelBatch modelBatch = new ModelBatch();
+    private final FiniteVoxelWorld voxels;
 
     public WorldRenderer(World world) {
+        voxels = world.getVoxelWorld();
         try {
             lighting.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.35f, 0.35f, 0.35f, 1f));
             lighting.add(new DirectionalLight().set(0.75f, 0.75f, 0.75f, -0.5f, -1f, -0.2f));
-            FiniteVoxelWorld voxels = world.getVoxelWorld();
             for (int z = 0; z < voxels.getChunksZ(); z++) {
                 for (int y = 0; y < voxels.getChunksY(); y++) {
                     for (int x = 0; x < voxels.getChunksX(); x++) {
-                        uploadChunk(ChunkMesher.build(voxels, x, y, z), x, y, z);
+                        rebuildChunk(new ChunkPos(x, y, z));
                     }
                 }
             }
@@ -44,29 +49,51 @@ public class WorldRenderer {
         }
     }
 
-    private void uploadChunk(MeshData data, int x, int y, int z) {
+    private void rebuildChunk(ChunkPos position) {
+        MeshData data = ChunkMesher.build(voxels, position.x(), position.y(), position.z());
+        ChunkMesh previous;
         if (data.indices().length == 0) {
-            return;
-        }
-        ChunkMesh chunk = new ChunkMesh(data, x, y, z, material, lighting);
-        try {
-            chunks.add(chunk);
-        } catch (RuntimeException | Error failure) {
+            previous = chunks.remove(position);
+        } else {
+            ChunkMesh replacement = new ChunkMesh(data, position.x(), position.y(), position.z(), material, lighting);
             try {
-                chunk.dispose();
-            } catch (RuntimeException | Error cleanupFailure) {
-                failure.addSuppressed(cleanupFailure);
+                previous = chunks.put(position, replacement);
+            } catch (RuntimeException | Error failure) {
+                try {
+                    replacement.dispose();
+                } catch (RuntimeException | Error cleanupFailure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+                throw failure;
             }
-            throw failure;
+        }
+        voxels.acknowledgeChunk(position);
+        if (previous != null) {
+            previous.dispose();
+        }
+    }
+
+    private void rebuildDirtyChunks() {
+        for (ChunkPos position : voxels.getDirtyChunks()) {
+            try {
+                rebuildChunk(position);
+                failedChunks.remove(position);
+                Gdx.app.debug("WorldRenderer", "Rebuilt chunk " + position);
+            } catch (RuntimeException | OutOfMemoryError failure) {
+                if (failedChunks.add(position)) {
+                    Gdx.app.error("WorldRenderer", "Could not rebuild chunk " + position, failure);
+                }
+            }
         }
     }
 
     public void render(PerspectiveCamera camera) {
+        rebuildDirtyChunks();
         Gdx.gl.glClearColor(0.53f, 0.75f, 0.92f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
         modelBatch.begin(camera);
-        for (ChunkMesh chunk : chunks) {
+        for (ChunkMesh chunk : chunks.values()) {
             chunk.render(modelBatch);
         }
         modelBatch.end();
@@ -74,7 +101,7 @@ public class WorldRenderer {
 
     public void dispose() {
         try {
-            for (ChunkMesh chunk : chunks) {
+            for (ChunkMesh chunk : chunks.values()) {
                 chunk.dispose();
             }
             chunks.clear();

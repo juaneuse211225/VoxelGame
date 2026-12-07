@@ -8,10 +8,47 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static com.juaneuse.voxel.engine.mesh.MeshData.FLOATS_PER_VERTEX;
 import static com.juaneuse.voxel.engine.world.FiniteVoxelWorld.AIR_ID;
+import static com.juaneuse.voxel.engine.world.FiniteVoxelWorld.CHUNK_SIZE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 class ChunkMesherTest {
+    @ParameterizedTest
+    @CsvSource({"1, 1, 1536", "2, 1, 2560", "3, 1, 3584", "2, 2, 4096"})
+    void meshesOnlyTheExteriorOfSolidChunkArrangements(int chunksX, int chunksZ, int faces) {
+        FiniteVoxelWorld world = solidWorld(chunksX * CHUNK_SIZE, CHUNK_SIZE, chunksZ * CHUNK_SIZE);
+        int faceCount = 0;
+        for (int z = 0; z < chunksZ; z++) {
+            for (int x = 0; x < chunksX; x++) {
+                faceCount += visibleFaces(world, x, 0, z);
+            }
+        }
+
+        assertThat(faceCount).isEqualTo(faces);
+    }
+
+    @Test
+    void omitsGeometryForAFullyEnclosedSolidChunk() {
+        FiniteVoxelWorld world = solidWorld(3 * CHUNK_SIZE, 3 * CHUNK_SIZE, 3 * CHUNK_SIZE);
+
+        assertGeometry(ChunkMesher.build(world, 1, 1, 1), 0);
+    }
+
+    @Test
+    void remeshingAfterRemovalAndPlacementUpdatesBothSidesOfAChunkBoundary() {
+        FiniteVoxelWorld world = solidWorld(2 * CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE);
+        int originalLeft = visibleFaces(world, 0, 0, 0);
+        int originalRight = visibleFaces(world, 1, 0, 0);
+
+        world.setBlockId(15, 8, 8, AIR_ID);
+        assertThat(visibleFaces(world, 0, 0, 0)).isEqualTo(originalLeft + 5);
+        assertThat(visibleFaces(world, 1, 0, 0)).isEqualTo(originalRight + 1);
+
+        world.setBlockId(15, 8, 8, (byte) 1);
+        assertThat(visibleFaces(world, 0, 0, 0)).isEqualTo(originalLeft);
+        assertThat(visibleFaces(world, 1, 0, 0)).isEqualTo(originalRight);
+    }
+
     @Test
     void returnsEmptyGeometryForAnUntouchedPartialChunk() {
         MeshData mesh = ChunkMesher.build(new FiniteVoxelWorld(17, 17, 17), 1, 1, 1);
@@ -118,6 +155,22 @@ class ChunkMesherTest {
 
         assertThatExceptionOfType(IndexOutOfBoundsException.class)
                 .isThrownBy(() -> ChunkMesher.build(world, x, y, z));
+    }
+
+    private static FiniteVoxelWorld solidWorld(int width, int height, int depth) {
+        FiniteVoxelWorld world = new FiniteVoxelWorld(width, height, depth);
+        for (int z = 0; z < depth; z++) {
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    world.setBlockId(x, y, z, (byte) 1);
+                }
+            }
+        }
+        return world;
+    }
+
+    private static int visibleFaces(FiniteVoxelWorld world, int chunkX, int chunkY, int chunkZ) {
+        return ChunkMesher.build(world, chunkX, chunkY, chunkZ).indices().length / 6;
     }
 
     private static void assertMissingNormal(MeshData mesh, int axis, float direction) {

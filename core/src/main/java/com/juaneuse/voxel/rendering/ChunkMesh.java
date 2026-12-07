@@ -1,5 +1,6 @@
 package com.juaneuse.voxel.rendering;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
@@ -26,11 +27,17 @@ final class ChunkMesh implements Disposable {
         renderable.worldTransform.setToTranslation(x * CHUNK_SIZE, y * CHUNK_SIZE, z * CHUNK_SIZE);
 
         float[] vertices = addBlockColors(data);
-        Mesh uploadedMesh = new Mesh(true, data.vertexCount(), data.indices().length,
+        // Reserve vertex and index buffer storage now, before publishing the replacement.
+        Mesh uploadedMesh = new Mesh(Mesh.VertexDataType.VertexBufferObjectSubData, true,
+                data.vertexCount(), data.indices().length,
                 VertexAttribute.Position(), VertexAttribute.Normal(), VertexAttribute.ColorPacked());
         try {
             uploadedMesh.setVertices(vertices);
             uploadedMesh.setIndices(data.indices());
+            int error = Gdx.gl.glGetError();
+            if (error != GL20.GL_NO_ERROR) {
+                throw new IllegalStateException("OpenGL mesh allocation failed with error " + error);
+            }
             renderable.meshPart.set("chunk", uploadedMesh, 0, data.indices().length, GL20.GL_TRIANGLES);
         } catch (RuntimeException | Error failure) {
             try {
