@@ -33,6 +33,11 @@ configure(subprojects - project(':android')) {
   compileJava {
     options.incremental = true
   }
+
+  tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    maxParallelForks = 1
+  }
 }
 
 configure([project(':core'), project(':lwjgl3')]) {

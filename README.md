@@ -4,8 +4,9 @@ A [libGDX](https://libgdx.com/) project generated with [gdx-liftoff](https://git
 
 This project was generated with a template including simple application launchers and an empty `ApplicationListener` implementation.
 
-## Platforms
+## Modules
 
+- `engine` contains reusable voxel storage and mesh generation in pure Java.
 - `core`: Main module with the application logic shared by all platforms.
 - `lwjgl3`: Primary desktop platform using LWJGL3; was called 'desktop' in older docs.
 - `android`: Android mobile platform. Needs Android SDK.
@@ -33,3 +34,14 @@ Useful Gradle tasks and flags:
 
 Note that most tasks that are not specific to a single project can be run with `name:` prefix, where the `name` should be replaced with the ID of a specific project.
 For example, `core:clean` removes `build` folder only from the `core` project.
+
+## Tests
+
+Use JDK 21. The engine tests run on JUnit Platform and require no graphics context.
+
+```sh
+./gradlew :engine:test --max-workers=1
+./gradlew :engine:check :core:compileJava :lwjgl3:compileJava --max-workers=1
+```
+
+Open `engine/build/reports/tests/test/index.html` for the HTML report. XML results are in `engine/build/test-results/test/`.

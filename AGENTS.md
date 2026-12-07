@@ -90,6 +90,16 @@ The development computer has 4 GB of RAM.
 
 Communicate with the developer in Spanish.
 
+## Testing conventions
+
+- Put unit tests in `src/test/java` and mirror the production packages.
+- Use JUnit Jupiter 6.1.3 through the JUnit BOM and AssertJ Core 3.27.7 for fluent assertions. Give test methods descriptive English names and parameterize repeated cases.
+- Keep engine unit tests independent of LibGDX and OpenGL.
+- Keep test dependency versions in `gradle.properties`. Declare the BOM, Jupiter, and AssertJ as `testImplementation` and the JUnit Platform launcher as `testRuntimeOnly` in `engine`.
+- Configure JUnit Platform and one test fork in the root build for Java modules. Android manages its test configuration separately.
+- Add Mockito only when a test genuinely requires mocking. Other new dependencies and version upgrades require developer approval.
+- Run the Gradle wrapper with `--max-workers=1` for local verification.
+
 ## Development workflow
 
 For each task:
