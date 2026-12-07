@@ -27,7 +27,7 @@ public class CameraController {
             Gdx.graphics.getHeight()
         );
 
-        camera.position.set(29f, 18.5f, 29f);
+        camera.position.set(GameConfig.WORLD_WIDTH / 2f + 21f, 18.5f, 36f);
 
         camera.near = GameConfig.NEAR_PLANE;
         camera.far = GameConfig.FAR_PLANE;

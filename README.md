@@ -11,6 +11,15 @@ This project was generated with a template including simple application launcher
 - `lwjgl3`: Primary desktop platform using LWJGL3; was called 'desktop' in older docs.
 - `android`: Android mobile platform. Needs Android SDK.
 
+## Desktop controls
+
+- **WASD** moves the camera, and the mouse aims the centered crosshair.
+- **Left click** breaks the first block under the crosshair within 6 world units.
+- **Right click** places a grass block against the targeted face if the adjacent cell is empty, inside the world and clear of the camera.
+- **Escape** releases or recaptures the cursor. Block edits and the crosshair are active while the cursor is captured.
+
+The prototype starts with two solid chunks side by side in a 32 × 16 × 16 world. The shared boundary lies between blocks at X = 15 and X = 16. Break blocks near that boundary to open space for placement and exercise the rebuild of both chunk meshes. The mouse controls are available in the desktop launcher.
+
 ## Gradle
 
 This project uses [Gradle](https://gradle.org/) to manage dependencies.

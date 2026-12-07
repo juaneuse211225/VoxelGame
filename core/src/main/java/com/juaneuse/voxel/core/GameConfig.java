@@ -15,11 +15,12 @@ public final class GameConfig {
 	public static final float NEAR_PLANE = 0.1f;
 	public static final float FAR_PLANE = 300f;
 	
-	public static final int WORLD_WIDTH = 16;
+	public static final int WORLD_WIDTH = 32;
 	public static final int WORLD_HEIGTH = 16;
 	public static final int WORLD_DEPTH = 16;
 	
 	public static final float PLAYER_SPEED = 5f;
 	public static final float MOUSE_SENSITIVITY = 0.15f;
+	public static final float BLOCK_INTERACTION_DISTANCE = 6f;
 	
 }
