@@ -53,7 +53,7 @@ public class Main extends ApplicationAdapter {
         playerController.update(Gdx.graphics.getDeltaTime(), cameraController.yawRadians());
         cameraController.follow(player);
         if (blockInteraction != null) {
-            blockInteraction.update(cameraController.getCamera());
+            blockInteraction.update(cameraController.getCamera(), player);
         }
 
         worldRenderer.render(

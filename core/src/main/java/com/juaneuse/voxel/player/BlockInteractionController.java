@@ -6,6 +6,7 @@ import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.math.Vector3;
 import com.juaneuse.voxel.blocks.BlockType;
 import com.juaneuse.voxel.core.GameConfig;
+import com.juaneuse.voxel.engine.physics.Aabb;
 import com.juaneuse.voxel.engine.raycast.RaycastResult;
 import com.juaneuse.voxel.engine.raycast.VoxelRaycaster;
 import com.juaneuse.voxel.world.World;
@@ -17,7 +18,7 @@ public final class BlockInteractionController {
         this.world = world;
     }
 
-    public void update(PerspectiveCamera camera) {
+    public void update(PerspectiveCamera camera, Player player) {
         if (!Gdx.input.isCursorCatched()) {
             return;
         }
@@ -36,14 +37,13 @@ public final class BlockInteractionController {
         if (breaking) {
             world.setBlock(hit.x(), hit.y(), hit.z(), BlockType.AIR);
         } else if (hit.hasEntryFace()) {
-            placeBlock(hit.adjacentX(), hit.adjacentY(), hit.adjacentZ(), origin);
+            placeBlock(hit.adjacentX(), hit.adjacentY(), hit.adjacentZ(), player.bounds());
         }
     }
 
-    private void placeBlock(int x, int y, int z, Vector3 cameraPosition) {
-        boolean cameraOccupiesCell = x == Math.floor(cameraPosition.x)
-                && y == Math.floor(cameraPosition.y) && z == Math.floor(cameraPosition.z);
-        if (!cameraOccupiesCell && world.isInside(x, y, z) && world.getBlock(x, y, z) == BlockType.AIR) {
+    private void placeBlock(int x, int y, int z, Aabb body) {
+        if (world.isInside(x, y, z) && world.getBlock(x, y, z) == BlockType.AIR
+                && !body.intersects(new Aabb(x, y, z, x + 1.0, y + 1.0, z + 1.0))) {
             world.setBlock(x, y, z, BlockType.GRASS);
         }
     }

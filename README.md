@@ -16,7 +16,7 @@ This project was generated with a template including simple application launcher
 - **WASD** walks relative to the direction you face. The mouse aims the centered crosshair. Looking up or down keeps your walking speed at 5 units per second.
 - **Space** jumps from the ground. Walk off a ledge or break the floor beneath you to fall.
 - **Left click** breaks the first block under the crosshair within 6 world units.
-- **Right click** places a grass block against the targeted face if the adjacent cell is empty, inside the world and clear of the camera.
+- **Right click** places a grass block against the targeted face if the adjacent cell is empty, inside the world and clear of your whole body. A block may touch your side or feet.
 - **Escape** releases or recaptures the cursor. Block edits and the crosshair are active while the cursor is captured.
 
 The 32 × 16 × 32 test world has four chunks, a flat floor and an L-shaped wall in front of spawn. Follow the wall across X = 16 or Z = 16 to test collisions and block edits at a chunk boundary. Two isolated obstacles provide jump targets. Near X = 20, Z = 7, jump up the steps to the platform and walk off its edge, or jump underneath it to test the low ceiling.
