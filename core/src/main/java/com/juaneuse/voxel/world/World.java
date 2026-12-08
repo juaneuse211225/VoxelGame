@@ -19,9 +19,25 @@ public class World {
 	}
 
 	private void generateInitialTerrain() {
-		for (int z = 0; z < blocks.getDepth(); z++) {
-			for (int y = 0; y < blocks.getHeight(); y++) {
-				for (int x = 0; x < blocks.getWidth(); x++) {
+		fill(0, 0, 0, blocks.getWidth(), 1, blocks.getDepth());
+
+		// An L-shaped wall crosses the X and Z chunk boundaries.
+		fill(10, 1, 14, 21, 4, 15);
+		fill(20, 1, 15, 21, 4, 20);
+		fill(8, 1, 20, 9, 2, 21);
+		fill(24, 1, 24, 25, 3, 25);
+
+		// Two jumpable steps lead to a platform with two blocks of headroom beneath it.
+		fill(18, 1, 7, 19, 2, 9);
+		fill(19, 1, 7, 20, 3, 9);
+		fill(20, 3, 6, 26, 4, 10);
+	}
+
+	/** Fills a region with an exclusive upper corner. */
+	private void fill(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+		for (int z = minZ; z < maxZ; z++) {
+			for (int y = minY; y < maxY; y++) {
+				for (int x = minX; x < maxX; x++) {
 					blocks.setBlockId(x, y, z, BlockType.GRASS.getId());
 				}
 			}

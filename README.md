@@ -18,7 +18,7 @@ This project was generated with a template including simple application launcher
 - **Right click** places a grass block against the targeted face if the adjacent cell is empty, inside the world and clear of the camera.
 - **Escape** releases or recaptures the cursor. Block edits and the crosshair are active while the cursor is captured.
 
-The prototype starts with two solid chunks side by side in a 32 × 16 × 16 world. The shared boundary lies between blocks at X = 15 and X = 16. Break blocks near that boundary to open space for placement and exercise the rebuild of both chunk meshes. The mouse controls are available in the desktop launcher.
+The 32 × 16 × 32 test world has four chunks, a flat floor and an L-shaped wall in front of spawn. Follow the wall across X = 16 or Z = 16 to test collisions and block edits at a chunk boundary. Two isolated obstacles provide jump targets. Near X = 20, Z = 7, jump up the steps to the platform and walk off its edge, or jump underneath it to test the low ceiling.
 
 ## Gradle
 

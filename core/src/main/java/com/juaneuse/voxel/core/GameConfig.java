@@ -17,7 +17,7 @@ public final class GameConfig {
 	
 	public static final int WORLD_WIDTH = 32;
 	public static final int WORLD_HEIGTH = 16;
-	public static final int WORLD_DEPTH = 16;
+	public static final int WORLD_DEPTH = 32;
 	
 	public static final float PLAYER_SPEED = 5f;
 	public static final float MOUSE_SENSITIVITY = 0.15f;
