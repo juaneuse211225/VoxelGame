@@ -13,12 +13,15 @@ This project was generated with a template including simple application launcher
 
 ## Desktop controls
 
-- **WASD** moves the camera, and the mouse aims the centered crosshair.
+- **WASD** walks relative to the direction you face. The mouse aims the centered crosshair. Looking up or down keeps your walking speed at 5 units per second.
+- **Space** jumps from the ground. Walk off a ledge or break the floor beneath you to fall.
 - **Left click** breaks the first block under the crosshair within 6 world units.
 - **Right click** places a grass block against the targeted face if the adjacent cell is empty, inside the world and clear of the camera.
 - **Escape** releases or recaptures the cursor. Block edits and the crosshair are active while the cursor is captured.
 
 The 32 × 16 × 32 test world has four chunks, a flat floor and an L-shaped wall in front of spawn. Follow the wall across X = 16 or Z = 16 to test collisions and block edits at a chunk boundary. Two isolated obstacles provide jump targets. Near X = 20, Z = 7, jump up the steps to the platform and walk off its edge, or jump underneath it to test the low ceiling.
+
+The player is 0.6 units wide and 1.8 tall, with eyes 1.62 units above the feet. Physics runs at 60 steps per second, with up to eight catch-up steps per frame. Gravity is 20 units/s² and the initial jump speed is 7 units/s. Collision reads the edited voxel data immediately. Outside the terrain you can fall into the void. Below Y = −8 you return to the top of the spawn column at X = 14.5, Z = 19.5. If that column has been dug away, one grass block is restored as a foothold.
 
 ## Gradle
 

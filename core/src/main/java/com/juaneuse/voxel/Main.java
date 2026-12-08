@@ -5,8 +5,11 @@ import com.badlogic.gdx.Application.ApplicationType;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.juaneuse.voxel.core.GameConfig;
 import com.juaneuse.voxel.player.BlockInteractionController;
 import com.juaneuse.voxel.player.CameraController;
+import com.juaneuse.voxel.player.Player;
+import com.juaneuse.voxel.player.PlayerController;
 import com.juaneuse.voxel.rendering.WorldRenderer;
 import com.juaneuse.voxel.world.World;
 
@@ -16,6 +19,8 @@ public class Main extends ApplicationAdapter {
     private World world;
     private WorldRenderer worldRenderer;
     private CameraController cameraController;
+    private Player player;
+    private PlayerController playerController;
     private BlockInteractionController blockInteraction;
     private ShapeRenderer crosshair;
 
@@ -24,7 +29,9 @@ public class Main extends ApplicationAdapter {
 
         world = new World();
 
-        cameraController = new CameraController();
+        player = new Player(GameConfig.SPAWN_X, 2, GameConfig.SPAWN_Z);
+        playerController = new PlayerController(player, world.getVoxelWorld());
+        cameraController = new CameraController(player);
 
         worldRenderer = new WorldRenderer(world);
         if (Gdx.app.getType() == ApplicationType.Desktop) {
@@ -42,12 +49,9 @@ public class Main extends ApplicationAdapter {
     @Override
     public void render() {
 
-        float delta = Math.min(
-            Gdx.graphics.getDeltaTime(),
-            1f / 30f
-        );
-
-        cameraController.update(delta);
+        cameraController.updateLook();
+        playerController.update(Gdx.graphics.getDeltaTime(), cameraController.yawRadians());
+        cameraController.follow(player);
         if (blockInteraction != null) {
             blockInteraction.update(cameraController.getCamera());
         }

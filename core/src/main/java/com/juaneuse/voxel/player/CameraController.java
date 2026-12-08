@@ -11,15 +11,12 @@ public class CameraController {
 
     private final PerspectiveCamera camera;
 
-    private final Vector3 movement = new Vector3();
-    private final Vector3 right = new Vector3();
-
-    private float yaw = -135f;
-    private float pitch = -17f;
+    private float yaw = -90f;
+    private float pitch = -10f;
 
     private boolean cursorCaptured = true;
 
-    public CameraController() {
+    public CameraController(Player player) {
 
         camera = new PerspectiveCamera(
             GameConfig.FIELD_OF_VIEW,
@@ -27,27 +24,26 @@ public class CameraController {
             Gdx.graphics.getHeight()
         );
 
-        camera.position.set(GameConfig.WORLD_WIDTH / 2f + 21f, 18.5f, 36f);
-
         camera.near = GameConfig.NEAR_PLANE;
         camera.far = GameConfig.FAR_PLANE;
 
         updateDirection();
 
-        camera.update();
+        follow(player);
 
         Gdx.input.setCursorCatched(true);
     }
 
-    public void update(float delta) {
-
-        handleMouse();
-        handleKeyboard(delta);
-
+    public void follow(Player player) {
+        camera.position.set((float) player.x(), (float) (player.y() + GameConfig.PLAYER_EYE_HEIGHT), (float) player.z());
         camera.update();
     }
 
-    private void handleMouse() {
+    public double yawRadians() {
+        return Math.toRadians(yaw);
+    }
+
+    public void updateLook() {
 
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
 
@@ -84,47 +80,6 @@ public class CameraController {
         ).nor();
 
         camera.up.set(Vector3.Y);
-    }
-
-    private void handleKeyboard(float delta) {
-
-        movement.setZero();
-
-        float speed = GameConfig.PLAYER_SPEED * delta;
-
-        // Movimiento horizontal hacia adelante
-        if (Gdx.input.isKeyPressed(Input.Keys.W)) {
-            movement.add(
-                camera.direction.x,
-                0,
-                camera.direction.z
-            );
-        }
-
-        // Movimiento horizontal hacia atrás
-        if (Gdx.input.isKeyPressed(Input.Keys.S)) {
-            movement.sub(
-                camera.direction.x,
-                0,
-                camera.direction.z
-            );
-        }
-
-        // Dirección lateral
-        right.set(camera.direction).crs(Vector3.Y).nor();
-
-        if (Gdx.input.isKeyPressed(Input.Keys.D)) {
-            movement.add(right);
-        }
-
-        if (Gdx.input.isKeyPressed(Input.Keys.A)) {
-            movement.sub(right);
-        }
-
-        if (movement.len2() > 0f) {
-            movement.nor().scl(speed);
-            camera.position.add(movement);
-        }
     }
 
     public PerspectiveCamera getCamera() {
