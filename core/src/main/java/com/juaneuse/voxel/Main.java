@@ -3,9 +3,12 @@ package com.juaneuse.voxel;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Application.ApplicationType;
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.juaneuse.voxel.core.GameConfig;
+import com.juaneuse.voxel.engine.block.BlockDefinition;
+import com.juaneuse.voxel.input.TouchControls;
 import com.juaneuse.voxel.player.BlockInteractionController;
 import com.juaneuse.voxel.player.CameraController;
 import com.juaneuse.voxel.player.Player;
@@ -23,6 +26,8 @@ public class Main extends ApplicationAdapter {
     private PlayerController playerController;
     private BlockInteractionController blockInteraction;
     private ShapeRenderer crosshair;
+    private TouchControls touchControls;
+    private InputProcessor previousInputProcessor;
 
     @Override
     public void create() {
@@ -34,11 +39,17 @@ public class Main extends ApplicationAdapter {
         cameraController = new CameraController(player);
 
         worldRenderer = new WorldRenderer(world);
-        if (Gdx.app.getType() == ApplicationType.Desktop) {
+        ApplicationType platform = Gdx.app.getType();
+        if (platform == ApplicationType.Desktop || platform == ApplicationType.Android) {
             blockInteraction = new BlockInteractionController(world);
             try {
                 crosshair = new ShapeRenderer();
                 resizeCrosshair(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+                if (platform == ApplicationType.Android) {
+                    touchControls = new TouchControls(cameraController, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+                    previousInputProcessor = Gdx.input.getInputProcessor();
+                    Gdx.input.setInputProcessor(touchControls);
+                }
             } catch (RuntimeException | Error failure) {
                 dispose();
                 throw failure;
@@ -49,17 +60,28 @@ public class Main extends ApplicationAdapter {
     @Override
     public void render() {
 
-        cameraController.updateLook();
-        playerController.update(Gdx.graphics.getDeltaTime(), cameraController.yawRadians());
+        double frameTime = Gdx.graphics.getDeltaTime();
+        if (touchControls == null) {
+            cameraController.updateLook();
+            playerController.update(frameTime, cameraController.yawRadians());
+        } else {
+            playerController.update(frameTime, cameraController.yawRadians(), touchControls.forward(),
+                    touchControls.strafe(), touchControls.consumeJump());
+        }
         cameraController.follow(player);
-        if (blockInteraction != null) {
+        if (touchControls != null) {
+            BlockDefinition edit;
+            while ((edit = touchControls.pollEdit()) != null) {
+                blockInteraction.edit(cameraController.getCamera(), player, edit);
+            }
+        } else if (blockInteraction != null) {
             blockInteraction.update(cameraController.getCamera(), player);
         }
 
         worldRenderer.render(
             cameraController.getCamera()
         );
-        if (crosshair != null && Gdx.input.isCursorCatched()) {
+        if (crosshair != null && (touchControls != null || Gdx.input.isCursorCatched())) {
             renderCrosshair();
         }
     }
@@ -75,6 +97,9 @@ public class Main extends ApplicationAdapter {
         crosshair.setColor(1f, 1f, 1f, 1f);
         crosshair.rect(x - 7, y - 1, 14, 2);
         crosshair.rect(x - 1, y - 7, 2, 14);
+        if (touchControls != null) {
+            touchControls.draw(crosshair);
+        }
         crosshair.end();
     }
 
@@ -92,14 +117,28 @@ public class Main extends ApplicationAdapter {
         if (crosshair != null) {
             resizeCrosshair(width, height);
         }
+        if (touchControls != null) {
+            touchControls.resize(width, height);
+        }
 
         Gdx.gl.glViewport(0, 0, width, height);
+    }
+
+    @Override
+    public void pause() {
+        if (touchControls != null) {
+            touchControls.reset();
+        }
     }
 
     @Override
     public void dispose() {
 
         try {
+            if (touchControls != null && Gdx.input.getInputProcessor() == touchControls) {
+                Gdx.input.setInputProcessor(previousInputProcessor);
+            }
+            touchControls = null;
             if (crosshair != null) {
                 crosshair.dispose();
                 crosshair = null;

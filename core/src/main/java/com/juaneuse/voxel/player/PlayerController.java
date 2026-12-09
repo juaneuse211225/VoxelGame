@@ -22,14 +22,17 @@ public final class PlayerController {
     }
 
     public void update(double frameTime, double yaw) {
-        int forward = key(Input.Keys.W) - key(Input.Keys.S);
-        int strafe = key(Input.Keys.D) - key(Input.Keys.A);
+        update(frameTime, yaw, key(Input.Keys.W) - key(Input.Keys.S),
+                key(Input.Keys.D) - key(Input.Keys.A), Gdx.input.isKeyJustPressed(Input.Keys.SPACE));
+    }
+
+    public void update(double frameTime, double yaw, double forward, double strafe, boolean jump) {
         double speed = GameConfig.PLAYER_SPEED / Math.max(1, Math.sqrt(forward * forward + strafe * strafe));
         double cos = Math.cos(yaw);
         double sin = Math.sin(yaw);
         double speedX = (forward * cos - strafe * sin) * speed;
         double speedZ = (forward * sin + strafe * cos) * speed;
-        jumpPending |= Gdx.input.isKeyJustPressed(Input.Keys.SPACE);
+        jumpPending |= jump;
         accumulator = Math.min(accumulator + Math.max(frameTime, 0), MAX_STEPS * STEP);
         while (accumulator >= STEP) {
             player.step(world, speedX, speedZ, jumpPending, STEP);

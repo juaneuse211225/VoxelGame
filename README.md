@@ -24,6 +24,13 @@ The 32 × 16 × 32 test world has four chunks, a flat floor and an L-shaped wall
 
 The player is 0.6 units wide and 1.8 tall, with eyes 1.62 units above the feet. Physics runs at 60 steps per second, with up to eight catch-up steps per frame. Gravity is 20 units/s² and the initial jump speed is 7 units/s. Collision reads the edited voxel data immediately. Outside the terrain you can fall into the void. Below Y = −8 you return to the top of the spawn column at X = 14.5, Z = 19.5. If that column has been dug away, one grass block is restored as a foothold.
 
+## Android controls
+
+- Drag the joystick at the lower left to walk. Drag the right half of the screen to look around while walking.
+- Tap **↑** above **+** to jump while grounded. You can jump while holding the joystick.
+- Tap the green, brown or gray square at the top to select grass, dirt or stone. The white border shows the selected block.
+- Aim with the centered crosshair and tap **+** to place or **−** to break. Each tap edits one block within reach, and placing still requires clearance from the player's body.
+
 ## Block textures
 
 The original placeholder pixel art lives in [assets/in/blocks](assets/in/blocks). The floor uses grass, the wall uses stone and the steps use dirt. Look up from beneath the platform to see the dirt underside of its grass blocks.
