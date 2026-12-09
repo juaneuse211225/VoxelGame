@@ -1,3 +1,6 @@
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
+
 buildscript {
   repositories {
     mavenCentral()
@@ -40,26 +43,69 @@ configure(subprojects - project(':android')) {
   }
 }
 
-configure([project(':core'), project(':lwjgl3')]) {
-  // From https://lyze.dev/2021/04/29/libGDX-Internal-Assets-List/
-  // The article can be helpful when using assets.txt in your project.
-  tasks.register('generateAssetList') {
-    inputs.dir("${project.rootDir}/assets/")
-    // projectFolder/assets
-    File assetsFolder = new File("${project.rootDir}/assets/")
-    // projectFolder/assets/assets.txt
-    File assetsFile = new File(assetsFolder, "assets.txt")
-    // delete that file in case we've already created it
-    assetsFile.delete()
+tasks.register('packBlockAtlas') {
+  group = 'build'
+  description = 'Packs the editable block PNGs into the runtime terrain atlas.'
 
-    // iterate through all files inside that folder
-    // convert it to a relative path
-    // and append it to the file assets.txt
-    fileTree(assetsFolder).collect { assetsFolder.relativePath(it) }.sort().each {
-      assetsFile.append(it + "\n")
+  def names = ['grass_top', 'grass_side', 'dirt', 'stone']
+  def sources = names.collect { file("assets/in/blocks/${it}.png") }
+  def page = file('assets/out/terrain/blocks.png')
+  def descriptor = file('assets/out/terrain/blocks.atlas')
+  inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+  outputs.files(page, descriptor)
+
+  doLast {
+    def tiles = sources.collect { ImageIO.read(it) }
+    def first = tiles.first()
+    if (first == null || tiles.any { it == null || it.width != first.width || it.height != first.height }) {
+      throw new GradleException('Expected equally sized PNGs in assets/in/blocks')
     }
+
+    int border = 2
+    int width = first.width
+    int height = first.height
+    int cellWidth = width + 2 * border
+    int cellHeight = height + 2 * border
+    int pageWidth = Integer.highestOneBit(2 * cellWidth - 1) * 2
+    int pageHeight = Integer.highestOneBit(2 * cellHeight - 1) * 2
+    def atlas = new BufferedImage(pageWidth, pageHeight, BufferedImage.TYPE_INT_ARGB)
+    def metadata = new StringBuilder("blocks.png\nsize: ${pageWidth}, ${pageHeight}\n")
+    metadata.append('format: RGBA8888\nfilter: Nearest, Nearest\nrepeat: none\n')
+
+    tiles.eachWithIndex { tile, index ->
+      int left = (index % 2) * cellWidth + border
+      int top = index.intdiv(2) * cellHeight + border
+      // Clamp the source coordinates so the padding duplicates the nearest edge pixel.
+      for (int y = -border; y < height + border; y++) {
+        for (int x = -border; x < width + border; x++) {
+          int pixel = tile.getRGB(Math.clamp(x, 0, width - 1), Math.clamp(y, 0, height - 1))
+          if ((pixel >>> 24) != 255) {
+            throw new GradleException("Expected opaque pixels in ${sources[index]}")
+          }
+          atlas.setRGB(left + x, top + y, pixel)
+        }
+      }
+      metadata.append("${names[index]}\n  bounds: ${left}, ${top}, ${width}, ${height}\n")
+    }
+
+    page.parentFile.mkdirs()
+    ImageIO.write(atlas, 'png', page)
+    descriptor.setText(metadata.toString(), 'UTF-8')
   }
-  processResources.dependsOn 'generateAssetList'
+}
+
+tasks.register('generateAssetList') {
+  dependsOn tasks.named('packBlockAtlas')
+  def runtimeDir = file('assets/out')
+  def manifest = new File(runtimeDir, 'assets.txt')
+  def runtimeFiles = fileTree(runtimeDir) { exclude 'assets.txt' }
+  inputs.files(runtimeFiles).withPathSensitivity(PathSensitivity.RELATIVE)
+  outputs.file(manifest)
+
+  doLast {
+    def paths = runtimeFiles.collect { runtimeDir.toPath().relativize(it.toPath()).join('/') }.sort()
+    manifest.setText(paths.join('\n') + '\n', 'UTF-8')
+  }
 }
 
 subprojects {

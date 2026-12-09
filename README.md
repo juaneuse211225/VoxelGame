@@ -23,6 +23,16 @@ The 32 × 16 × 32 test world has four chunks, a flat floor and an L-shaped wall
 
 The player is 0.6 units wide and 1.8 tall, with eyes 1.62 units above the feet. Physics runs at 60 steps per second, with up to eight catch-up steps per frame. Gravity is 20 units/s² and the initial jump speed is 7 units/s. Collision reads the edited voxel data immediately. Outside the terrain you can fall into the void. Below Y = −8 you return to the top of the spawn column at X = 14.5, Z = 19.5. If that column has been dug away, one grass block is restored as a foothold.
 
+## Block textures
+
+To replace the artwork, edit the four opaque PNGs in `assets/in/blocks/` and keep their filenames and dimensions consistent. The current tiles are 16 × 16 pixels. Grass uses the green tile above, the grass-over-dirt tile on its sides and dirt underneath. From the repository root, regenerate the runtime atlas with the Gradle wrapper and JDK 21.
+
+```sh
+./gradlew packBlockAtlas --max-workers=1
+```
+
+The task generates the runtime atlas in `assets/out/terrain/`. Desktop and Android package assets from `assets/out/` and run the task automatically as part of asset processing. For IDE launch configurations that set a working directory, use `assets/out/`. The task uses the JDK's image tools and writes one atlas page with unrotated, untrimmed regions and two duplicated border pixels on every side. The renderer uses nearest-neighbor filtering without mipmaps.
+
 ## Gradle
 
 This project uses [Gradle](https://gradle.org/) to manage dependencies.

@@ -24,8 +24,9 @@ project(":lwjgl3") {
   // This creates a resource-config.json file based on the contents of the assets folder (and the libGDX icons).
   // This file is used by Graal Native to embed those specific files.
   // This has to run before nativeCompile, so it runs at the start of an unrelated resource-handling command.
+  generateResourcesConfigFile.dependsOn rootProject.tasks.named('generateAssetList')
   generateResourcesConfigFile.doFirst {
-    def assetsFolder = new File("${project.rootDir}/assets/")
+    def assetsFolder = rootProject.file('assets/out')
     def lwjgl3 = project(':lwjgl3')
     def resFolder = new File("${lwjgl3.projectDir}/src/main/resources/META-INF/native-image/${lwjgl3.ext.appName}")
     resFolder.mkdirs()
@@ -37,7 +38,7 @@ project(":lwjgl3") {
   "includes":[
     {
       "pattern": ".*(""")
-    // This adds every filename in the assets/ folder to a pattern that adds those files as resources.
+    // This adds every filename in the runtime asset folder to the resource pattern.
     fileTree(assetsFolder).each {
       // The backslash-Q and backslash-E escape the start and end of a literal string, respectively.
       resFile.append("\\\\Q${it.name}\\\\E|")

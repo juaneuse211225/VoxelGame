@@ -18,7 +18,7 @@ android {
       aidl.setSrcDirs(['src/main/java'])
       renderscript.setSrcDirs(['src/main/java'])
       res.setSrcDirs(['res'])
-      assets.setSrcDirs(['../assets'])
+      assets.setSrcDirs(['../assets/out'])
       jniLibs.setSrcDirs(['libs'])
     }
   }
@@ -127,3 +127,7 @@ tasks.register('run', Exec) {
 }
 
 eclipse.project.name = appName + "-android"
+
+tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
+  dependsOn rootProject.tasks.named('generateAssetList')
+}
