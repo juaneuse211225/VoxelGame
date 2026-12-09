@@ -1,5 +1,6 @@
 package com.juaneuse.voxel.engine.mesh;
 
+import com.juaneuse.voxel.engine.block.BlockDefinition;
 import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
 
 import static com.juaneuse.voxel.engine.world.FiniteVoxelWorld.AIR_ID;
@@ -42,12 +43,14 @@ public final class ChunkMesher {
 
         // Each grid interface contributes at most one face: at most 3*17*16*16
         // faces per chunk, or 52,224 vertices, within the unsigned short range.
-        int vertexCount = faceCount * 4;
+        int vertexCount = faceCount * MeshData.VERTICES_PER_FACE;
         if (vertexCount > 65536) {
             throw new IllegalStateException("Chunk exceeds unsigned 16-bit index range");
         }
         float[] vertices = new float[vertexCount * MeshData.FLOATS_PER_VERTEX];
         short[] indices = new short[faceCount * 6];
+        String[] faceTextures = new String[faceCount];
+        int faceIndex = 0;
         int firstVertex = 0;
         int index = 0;
         for (int i = 0; i < masks.length; i++) {
@@ -57,21 +60,23 @@ public final class ChunkMesher {
             int x = i % width;
             int y = (i / width) % height;
             int z = i / (width * height);
+            BlockDefinition block = BlockDefinition.fromId(world.getBlockId(originX + x, originY + y, originZ + z));
             for (BlockFace face : FACES) {
                 if ((masks[i] & (1 << face.ordinal())) == 0) {
                     continue;
                 }
                 face.writeVertices(vertices, firstVertex * MeshData.FLOATS_PER_VERTEX, x, y, z);
+                faceTextures[faceIndex++] = block.texture(face);
                 indices[index++] = (short) firstVertex;
                 indices[index++] = (short) (firstVertex + 1);
                 indices[index++] = (short) (firstVertex + 2);
                 indices[index++] = (short) firstVertex;
                 indices[index++] = (short) (firstVertex + 2);
                 indices[index++] = (short) (firstVertex + 3);
-                firstVertex += 4;
+                firstVertex += MeshData.VERTICES_PER_FACE;
             }
         }
-        return new MeshData(vertices, indices);
+        return new MeshData(vertices, indices, faceTextures);
     }
 
     private static int visibleFaces(FiniteVoxelWorld world, int x, int y, int z) {

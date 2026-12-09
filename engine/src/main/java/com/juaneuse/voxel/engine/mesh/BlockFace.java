@@ -19,6 +19,8 @@ public enum BlockFace {
         this.corners = corners;
     }
 
+    // Corners run from lower left counterclockwise in the outward-facing view.
+    // V increases downward in the image. On top, V points south; on bottom, north.
     void writeVertices(float[] vertices, int offset, int x, int y, int z) {
         for (int i = 0; i < corners.length; i += 3) {
             vertices[offset++] = x + corners[i];
@@ -27,6 +29,8 @@ public enum BlockFace {
             vertices[offset++] = dx;
             vertices[offset++] = dy;
             vertices[offset++] = dz;
+            vertices[offset++] = (i == 3 || i == 6) ? 1 : 0;
+            vertices[offset++] = i < 6 ? 1 : 0;
         }
     }
 }

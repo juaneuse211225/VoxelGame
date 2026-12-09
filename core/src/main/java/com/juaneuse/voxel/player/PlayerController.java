@@ -2,8 +2,8 @@ package com.juaneuse.voxel.player;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
-import com.juaneuse.voxel.blocks.BlockType;
 import com.juaneuse.voxel.core.GameConfig;
+import com.juaneuse.voxel.engine.block.BlockDefinition;
 import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
 
 public final class PlayerController {
@@ -50,7 +50,7 @@ public final class PlayerController {
         }
         if (support < 0) {
             support = 0;
-            world.setBlockId(x, support, z, BlockType.GRASS.getId());
+            world.setBlockId(x, support, z, BlockDefinition.GRASS.id());
         }
         player.reset(GameConfig.SPAWN_X, support + 1, GameConfig.SPAWN_Z);
     }

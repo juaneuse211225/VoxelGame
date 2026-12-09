@@ -1,5 +1,10 @@
 package com.juaneuse.voxel.engine.mesh;
 
+import java.util.List;
+import java.util.Set;
+
+import com.juaneuse.voxel.engine.block.BlockDefinition;
+import com.juaneuse.voxel.engine.world.ChunkPos;
 import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,6 +60,7 @@ class ChunkMesherTest {
 
         assertThat(mesh.vertices()).isEmpty();
         assertThat(mesh.indices()).isEmpty();
+        assertThat(mesh.faceTextures()).isEmpty();
     }
 
     @Test
@@ -84,12 +90,77 @@ class ChunkMesherTest {
         MeshData mesh = ChunkMesher.build(world, 0, 0, 0);
 
         assertGeometry(mesh, 10);
+        assertThat(List.of(mesh.faceTextures())).containsExactlyInAnyOrder(
+                "grass_top", "grass_side", "grass_side", "grass_side", "dirt",
+                "dirt", "dirt", "dirt", "dirt", "dirt");
         float[] vertices = mesh.vertices();
         for (int i = 0; i < vertices.length; i += FLOATS_PER_VERTEX) {
             if (vertices[i] == 2f) {
                 assertThat(vertices[i + 3]).isZero();
             }
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"WEST,0,0,1,0,-1,0", "EAST,0,0,-1,0,-1,0", "NORTH,-1,0,0,0,-1,0",
+            "SOUTH,1,0,0,0,-1,0", "UP,1,0,0,0,0,1", "DOWN,1,0,0,0,0,-1"})
+    void orientsLocalUvWhenLookingAtEachFaceFromOutside(BlockFace face,
+            int ux, int uy, int uz, int vx, int vy, int vz) {
+        FiniteVoxelWorld world = new FiniteVoxelWorld(1, 1, 1);
+        world.setBlockId(0, 0, 0, BlockDefinition.GRASS.id());
+        MeshData mesh = ChunkMesher.build(world, 0, 0, 0);
+        assertThat(mesh.faceTextures()[face.ordinal()]).isEqualTo(BlockDefinition.GRASS.texture(face));
+        float[] vertices = mesh.vertices();
+        int start = face.ordinal() * 4 * FLOATS_PER_VERTEX;
+        int offset = MeshData.UV_OFFSET;
+        assertThat(vertices[start + offset]).isZero();
+        assertThat(vertices[start + offset + 1]).isEqualTo(1f);
+        assertThat(vertices[start + FLOATS_PER_VERTEX + offset]).isEqualTo(1f);
+        assertThat(vertices[start + FLOATS_PER_VERTEX + offset + 1]).isEqualTo(1f);
+        assertThat(vertices[start + 2 * FLOATS_PER_VERTEX + offset]).isEqualTo(1f);
+        assertThat(vertices[start + 2 * FLOATS_PER_VERTEX + offset + 1]).isZero();
+        assertThat(vertices[start + 3 * FLOATS_PER_VERTEX + offset]).isZero();
+        assertThat(vertices[start + 3 * FLOATS_PER_VERTEX + offset + 1]).isZero();
+        int[] uDirection = {ux, uy, uz};
+        int[] vDirection = {vx, vy, vz};
+        for (int axis = 0; axis < 3; axis++) {
+            assertThat(vertices[start + FLOATS_PER_VERTEX + axis] - vertices[start + axis])
+                    .isEqualTo((float) uDirection[axis]);
+            assertThat(vertices[start + axis] - vertices[start + 3 * FLOATS_PER_VERTEX + axis])
+                    .isEqualTo((float) vDirection[axis]);
+        }
+    }
+
+    @Test
+    void changingAnOpaqueBlockAtASeamDirtiesChunksAndRemapsTextures() {
+        FiniteVoxelWorld world = new FiniteVoxelWorld(17, 4, 4);
+        world.setBlockId(15, 1, 1, BlockDefinition.GRASS.id());
+        world.setBlockId(16, 1, 1, BlockDefinition.DIRT.id());
+        var left = new ChunkPos(0, 0, 0);
+        var right = new ChunkPos(1, 0, 0);
+        MeshData before = ChunkMesher.build(world, 0, 0, 0);
+        world.acknowledgeChunk(left);
+        world.acknowledgeChunk(right);
+        world.setBlockId(15, 1, 1, BlockDefinition.STONE.id());
+
+        assertThat(world.getDirtyChunks()).containsExactlyInAnyOrder(left, right);
+        MeshData after = ChunkMesher.build(world, 0, 0, 0);
+        assertThat(before.faceTextures()).contains("grass_top", "grass_side", "dirt");
+        assertThat(after.faceTextures()).hasSize(5).containsOnly("stone");
+        assertThat(after.indices()).containsExactly(before.indices());
+        assertThat(after.vertices()).containsExactly(before.vertices());
+        assertThat(ChunkMesher.build(world, 1, 0, 0).faceTextures()).hasSize(5).containsOnly("dirt");
+    }
+
+    @Test
+    void unknownSolidIdsHaveValidFallbackTexturesAndOccludeTheirNeighbors() {
+        FiniteVoxelWorld world = new FiniteVoxelWorld(2, 1, 1);
+        world.setBlockId(0, 0, 0, (byte) 255);
+        world.setBlockId(1, 0, 0, BlockDefinition.STONE.id());
+
+        MeshData mesh = ChunkMesher.build(world, 0, 0, 0);
+        assertGeometry(mesh, 10);
+        assertThat(mesh.faceTextures()).containsOnly("stone");
     }
 
     @ParameterizedTest
@@ -184,6 +255,9 @@ class ChunkMesherTest {
         short[] indices = mesh.indices();
         assertThat(vertices).hasSize(faces * 4 * FLOATS_PER_VERTEX);
         assertThat(indices).hasSize(faces * 6);
+        assertThat(mesh.vertexCount()).isEqualTo(faces * 4);
+        Set<String> textureIds = Set.of("grass_top", "grass_side", "dirt", "stone");
+        assertThat(mesh.faceTextures()).hasSize(faces).allMatch(textureIds::contains);
         for (short index : indices) {
             assertThat(Short.toUnsignedInt(index)).isLessThan(mesh.vertexCount());
         }

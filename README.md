@@ -16,7 +16,8 @@ This project was generated with a template including simple application launcher
 - **WASD** walks relative to the direction you face. The mouse aims the centered crosshair. Looking up or down keeps your walking speed at 5 units per second.
 - **Space** jumps from the ground. Walk off a ledge or break the floor beneath you to fall.
 - **Left click** breaks the first block under the crosshair within 6 world units.
-- **Right click** places a grass block against the targeted face if the adjacent cell is empty, inside the world and clear of your whole body. A block may touch your side or feet.
+- **1**, **2** and **3** select grass, dirt and stone. Grass is selected at startup.
+- **Right click** places the selected block against the targeted face if the adjacent cell is empty, inside the world and clear of your whole body. A block may touch your side or feet.
 - **Escape** releases or recaptures the cursor. Block edits and the crosshair are active while the cursor is captured.
 
 The 32 × 16 × 32 test world has four chunks, a flat floor and an L-shaped wall in front of spawn. Follow the wall across X = 16 or Z = 16 to test collisions and block edits at a chunk boundary. Two isolated obstacles provide jump targets. Near X = 20, Z = 7, jump up the steps to the platform and walk off its edge, or jump underneath it to test the low ceiling.
@@ -25,13 +26,15 @@ The player is 0.6 units wide and 1.8 tall, with eyes 1.62 units above the feet. 
 
 ## Block textures
 
+The original placeholder pixel art lives in [assets/in/blocks](assets/in/blocks). The floor uses grass, the wall uses stone and the steps use dirt. Look up from beneath the platform to see the dirt underside of its grass blocks.
+
 To replace the artwork, edit the four opaque PNGs in `assets/in/blocks/` and keep their filenames and dimensions consistent. The current tiles are 16 × 16 pixels. Grass uses the green tile above, the grass-over-dirt tile on its sides and dirt underneath. From the repository root, regenerate the runtime atlas with the Gradle wrapper and JDK 21.
 
 ```sh
 ./gradlew packBlockAtlas --max-workers=1
 ```
 
-The task generates the runtime atlas in `assets/out/terrain/`. Desktop and Android package assets from `assets/out/` and run the task automatically as part of asset processing. For IDE launch configurations that set a working directory, use `assets/out/`. The task uses the JDK's image tools and writes one atlas page with unrotated, untrimmed regions and two duplicated border pixels on every side. The renderer uses nearest-neighbor filtering without mipmaps.
+The task generates the runtime atlas in `assets/out/terrain/`. Desktop and Android package assets from `assets/out/` and run the task automatically as part of asset processing. For IDE launch configurations that set a working directory, use `assets/out/`. The task uses the JDK's image tools and writes one atlas page with unrotated, untrimmed regions and two duplicated border pixels on every side. The renderer uses nearest-neighbor filtering without mipmaps. The engine stores local face UVs and texture identifiers, and the renderer maps them to atlas coordinates.
 
 ## Gradle
 
