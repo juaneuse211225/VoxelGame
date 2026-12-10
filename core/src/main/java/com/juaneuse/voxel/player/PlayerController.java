@@ -3,8 +3,7 @@ package com.juaneuse.voxel.player;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.juaneuse.voxel.core.GameConfig;
-import com.juaneuse.voxel.engine.block.BlockDefinition;
-import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
+import com.juaneuse.voxel.world.World;
 
 public final class PlayerController {
     private static final double STEP = 1.0 / 60;
@@ -14,9 +13,9 @@ public final class PlayerController {
     private double accumulator;
     private boolean jumpPending;
     private final Player player;
-    private final FiniteVoxelWorld world;
+    private final World world;
 
-    public PlayerController(Player player, FiniteVoxelWorld world) {
+    public PlayerController(Player player, World world) {
         this.player = player;
         this.world = world;
     }
@@ -35,7 +34,7 @@ public final class PlayerController {
         jumpPending |= jump;
         accumulator = Math.min(accumulator + Math.max(frameTime, 0), MAX_STEPS * STEP);
         while (accumulator >= STEP) {
-            player.step(world, speedX, speedZ, jumpPending, STEP);
+            player.step(world.getVoxelWorld(), speedX, speedZ, jumpPending, STEP);
             jumpPending = false;
             accumulator -= STEP;
             if (player.y() < RESPAWN_Y) {
@@ -45,17 +44,8 @@ public final class PlayerController {
     }
 
     private void respawn() {
-        int x = (int) Math.floor(GameConfig.SPAWN_X);
-        int z = (int) Math.floor(GameConfig.SPAWN_Z);
-        int support = world.getHeight() - 1;
-        while (support >= 0 && world.getBlockId(x, support, z) == FiniteVoxelWorld.AIR_ID) {
-            support--;
-        }
-        if (support < 0) {
-            support = 0;
-            world.setBlockId(x, support, z, BlockDefinition.GRASS.id());
-        }
-        player.reset(GameConfig.SPAWN_X, support + 1, GameConfig.SPAWN_Z);
+        var spawn = world.findSpawn();
+        player.reset(spawn.x, spawn.y, spawn.z);
     }
 
     private static int key(int keycode) {

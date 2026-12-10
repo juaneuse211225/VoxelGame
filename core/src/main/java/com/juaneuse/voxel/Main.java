@@ -6,7 +6,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.juaneuse.voxel.core.GameConfig;
 import com.juaneuse.voxel.engine.block.BlockDefinition;
 import com.juaneuse.voxel.input.TouchControls;
 import com.juaneuse.voxel.player.BlockInteractionController;
@@ -34,8 +33,9 @@ public class Main extends ApplicationAdapter {
 
         world = new World();
 
-        player = new Player(GameConfig.SPAWN_X, 2, GameConfig.SPAWN_Z);
-        playerController = new PlayerController(player, world.getVoxelWorld());
+        var spawn = world.findSpawn();
+        player = new Player(spawn.x, spawn.y, spawn.z);
+        playerController = new PlayerController(player, world);
         cameraController = new CameraController(player);
 
         worldRenderer = new WorldRenderer(world);

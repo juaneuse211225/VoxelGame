@@ -20,9 +20,7 @@ This project was generated with a template including simple application launcher
 - **Right click** places the selected block against the targeted face if the adjacent cell is empty, inside the world and clear of your whole body. A block may touch your side or feet.
 - **Escape** releases or recaptures the cursor. Block edits and the crosshair are active while the cursor is captured.
 
-The 32 × 16 × 32 test world has four chunks, a flat floor and an L-shaped wall in front of spawn. Follow the wall across X = 16 or Z = 16 to test collisions and block edits at a chunk boundary. Two isolated obstacles provide jump targets. Near X = 20, Z = 7, jump up the steps to the platform and walk off its edge, or jump underneath it to test the low ceiling.
-
-The player is 0.6 units wide and 1.8 tall, with eyes 1.62 units above the feet. Physics runs at 60 steps per second, with up to eight catch-up steps per frame. Gravity is 20 units/s² and the initial jump speed is 7 units/s. Collision reads the edited voxel data immediately. Outside the terrain you can fall into the void. Below Y = −8 you return to the top of the spawn column at X = 14.5, Z = 19.5. If that column has been dug away, one grass block is restored as a foothold.
+The player is 0.6 units wide and 1.8 tall, with eyes 1.62 units above the feet. Physics runs at 60 steps per second, with up to eight catch-up steps per frame. Gravity is 20 units/s² and the initial jump speed is 7 units/s. Collision reads the edited voxel data immediately. Below Y = −8 the game rechecks the edited terrain and respawns the player on a surface with room for the entire body.
 
 ## Android controls
 
@@ -31,9 +29,17 @@ The player is 0.6 units wide and 1.8 tall, with eyes 1.62 units above the feet. 
 - Tap the green, brown or gray square at the top to select grass, dirt or stone. The white border shows the selected block.
 - Aim with the centered crosshair and tap **+** to place or **−** to break. Each tap edits one block within reach, and placing still requires clearance from the player's body.
 
+## World generation
+
+Desktop and Android start in a finite 128 × 64 × 128 world built from 16 × 16 × 16 chunks. Each chunk samples seeded 2D noise at global X and Z. The surface is grass, with up to three dirt blocks underneath and stone below that.
+
+Edit `WORLD_SEED` in [GameConfig.java](core/src/main/java/com/juaneuse/voxel/core/GameConfig.java) and rebuild to play another terrain. The default long seed is `742019L`. The `TERRAIN` settings use a base height of 24, amplitude 12, frequency 0.025, four octaves, persistence 0.5 and lacunarity 2.0. Generation and meshing happen synchronously at startup.
+
+Set `USE_COLLISION_TEST_WORLD` to `true` and rebuild to use the original 32 × 16 × 32 development layout with its flat floor, L-shaped wall and elevated platform. Near X = 20, Z = 7, jump up the steps or jump underneath the platform to test the low ceiling.
+
 ## Block textures
 
-The original placeholder pixel art lives in [assets/in/blocks](assets/in/blocks). The floor uses grass, the wall uses stone and the steps use dirt. Look up from beneath the platform to see the dirt underside of its grass blocks.
+The original placeholder pixel art lives in [assets/in/blocks](assets/in/blocks).
 
 To replace the artwork, edit the four opaque PNGs in `assets/in/blocks/` and keep their filenames and dimensions consistent. The current tiles are 16 × 16 pixels. Grass uses the green tile above, the grass-over-dirt tile on its sides and dirt underneath. From the repository root, regenerate the runtime atlas with the Gradle wrapper and JDK 21.
 

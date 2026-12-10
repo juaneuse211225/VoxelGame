@@ -1,5 +1,7 @@
 package com.juaneuse.voxel.core;
 
+import com.juaneuse.voxel.engine.terrain.TerrainSettings;
+
 public final class GameConfig {
 	private GameConfig() {
 		
@@ -15,12 +17,13 @@ public final class GameConfig {
 	public static final float NEAR_PLANE = 0.1f;
 	public static final float FAR_PLANE = 300f;
 	
-	public static final int WORLD_WIDTH = 32;
-	public static final int WORLD_HEIGTH = 16;
-	public static final int WORLD_DEPTH = 32;
-	
-	public static final double SPAWN_X = 14.5;
-	public static final double SPAWN_Z = 19.5;
+	public static final int WORLD_WIDTH = 128;
+	public static final int WORLD_HEIGHT = 64;
+	public static final int WORLD_DEPTH = 128;
+	public static final long WORLD_SEED = 742019L;
+	public static final TerrainSettings TERRAIN = new TerrainSettings(WORLD_SEED, 24, 12, 0.025, 4, 0.5, 2.0);
+	public static final boolean USE_COLLISION_TEST_WORLD = false;
+
 	public static final double GRAVITY = 20;
 	public static final double JUMP_VELOCITY = 7;
 	public static final double PLAYER_WIDTH = 0.6;

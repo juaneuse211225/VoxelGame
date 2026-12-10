@@ -1,24 +1,118 @@
 package com.juaneuse.voxel.world;
 
+import com.badlogic.gdx.math.Vector3;
 import com.juaneuse.voxel.core.GameConfig;
 import com.juaneuse.voxel.engine.block.BlockDefinition;
+import com.juaneuse.voxel.engine.physics.Aabb;
+import com.juaneuse.voxel.engine.terrain.TerrainGenerator;
 import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
 
 public class World {
 
 	private final FiniteVoxelWorld blocks;
+	private final int spawnColumnX;
+	private final int spawnColumnZ;
 
 	public World() {
-		blocks = new FiniteVoxelWorld(
-				GameConfig.WORLD_WIDTH, GameConfig.WORLD_HEIGTH, GameConfig.WORLD_DEPTH);
-		generateInitialTerrain();
+		if (GameConfig.USE_COLLISION_TEST_WORLD) {
+			blocks = new FiniteVoxelWorld(32, 16, 32);
+			spawnColumnX = 14;
+			spawnColumnZ = 19;
+			generateCollisionTestTerrain();
+		} else {
+			blocks = new FiniteVoxelWorld(GameConfig.WORLD_WIDTH, GameConfig.WORLD_HEIGHT, GameConfig.WORLD_DEPTH);
+			spawnColumnX = blocks.getWidth() / 2;
+			spawnColumnZ = blocks.getDepth() / 2;
+			var generator = new TerrainGenerator(GameConfig.TERRAIN);
+			for (int z = 0; z < blocks.getChunksZ(); z++) {
+				for (int x = 0; x < blocks.getChunksX(); x++) {
+					for (int y = 0; y < blocks.getChunksY(); y++) {
+						generator.generateChunk(blocks, x, y, z);
+					}
+				}
+			}
+		}
+	}
+
+	/** Re-evaluate the edited terrain each time the player needs a spawn. */
+	public Vector3 findSpawn() {
+		Vector3 preferred = spawnAt(spawnColumnX, spawnColumnZ);
+		if (preferred != null && preferred.y + GameConfig.PLAYER_HEIGHT <= blocks.getHeight()) {
+			return preferred;
+		}
+		Vector3 closest = null;
+		int closestDistance = Integer.MAX_VALUE;
+		Vector3 fallback = preferred;
+		for (int z = 0; z < blocks.getDepth(); z++) {
+			for (int x = 0; x < blocks.getWidth(); x++) {
+				int distance = Math.abs(x - spawnColumnX) + Math.abs(z - spawnColumnZ);
+				if (distance >= closestDistance) {
+					continue;
+				}
+				Vector3 candidate = spawnAt(x, z);
+				if (candidate == null) {
+					continue;
+				}
+				if (candidate.y + GameConfig.PLAYER_HEIGHT <= blocks.getHeight()) {
+					closest = candidate;
+					closestDistance = distance;
+				} else if (fallback == null) {
+					fallback = candidate;
+				}
+			}
+		}
+		if (closest != null) {
+			return closest;
+		}
+		if (fallback != null) {
+			// A heavily edited world can leave headroom only above its finite grid.
+			return fallback;
+		}
+		// Restore one foothold when the entire world has been emptied.
+		blocks.setBlockId(spawnColumnX, 0, spawnColumnZ, BlockDefinition.GRASS.id());
+		return new Vector3(spawnColumnX + 0.5f, 1, spawnColumnZ + 0.5f);
+	}
+
+	private Vector3 spawnAt(int x, int z) {
+		int feet = highestSolid(x, z) + 1;
+		if (feet == 0 || !hasClearance(x + 0.5, feet, z + 0.5)) {
+			return null;
+		}
+		return new Vector3(x + 0.5f, feet, z + 0.5f);
+	}
+
+	private int highestSolid(int x, int z) {
+		for (int y = blocks.getHeight() - 1; y >= 0; y--) {
+			if (blocks.getBlockId(x, y, z) != FiniteVoxelWorld.AIR_ID) {
+				return y;
+			}
+		}
+		return -1;
+	}
+
+	private boolean hasClearance(double x, double y, double z) {
+		double radius = GameConfig.PLAYER_WIDTH / 2;
+		var body = new Aabb(x - radius, y, z - radius, x + radius, y + GameConfig.PLAYER_HEIGHT, z + radius);
+		if (body.minX() < 0 || body.minZ() < 0 || body.maxX() > blocks.getWidth() || body.maxZ() > blocks.getDepth()) {
+			return false;
+		}
+		for (int blockZ = (int) Math.floor(body.minZ()); blockZ < Math.ceil(body.maxZ()); blockZ++) {
+			for (int blockY = (int) Math.floor(body.minY()); blockY < Math.ceil(body.maxY()); blockY++) {
+				for (int blockX = (int) Math.floor(body.minX()); blockX < Math.ceil(body.maxX()); blockX++) {
+					if (blocks.getBlockId(blockX, blockY, blockZ) != FiniteVoxelWorld.AIR_ID) {
+						return false;
+					}
+				}
+			}
+		}
+		return true;
 	}
 
 	public FiniteVoxelWorld getVoxelWorld() {
 		return blocks;
 	}
 
-	private void generateInitialTerrain() {
+	private void generateCollisionTestTerrain() {
 		fill(BlockDefinition.GRASS, 0, 0, 0, blocks.getWidth(), 1, blocks.getDepth());
 
 		// An L-shaped wall crosses the X and Z chunk boundaries.
