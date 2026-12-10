@@ -6,7 +6,7 @@ This project was generated with a template including simple application launcher
 
 ## Modules
 
-- `engine` contains finite voxel storage, mesh generation, grid raycasting and AABB collision in pure Java.
+- `engine` contains finite voxel storage, deterministic terrain generation, mesh generation, grid raycasting and AABB collision in pure Java.
 - `core`: Main module with the application logic shared by all platforms.
 - `lwjgl3`: Primary desktop platform using LWJGL3; was called 'desktop' in older docs.
 - `android`: Android mobile platform. Needs Android SDK.
