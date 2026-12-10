@@ -73,6 +73,16 @@ Useful Gradle tasks and flags:
 Note that most tasks that are not specific to a single project can be run with `name:` prefix, where the `name` should be replaced with the ID of a specific project.
 For example, `core:clean` removes `build` folder only from the `core` project.
 
+## Build an Android APK
+
+Use JDK 21 and an Android SDK with platform 36. Set `sdk.dir` in the project's `local.properties` or set `ANDROID_HOME` to the SDK directory. From the repository root, run:
+
+```sh
+./gradlew :android:assembleDebug --max-workers=1
+```
+
+Gradle signs the debug build and writes it to `android/build/outputs/apk/debug/android-debug.apk`. Copy that file to your phone and open it to install. If Android prompts you, allow installation from the app you used to open the APK.
+
 ## Tests
 
 Use JDK 21. The engine tests run on JUnit Platform and require no graphics context.
