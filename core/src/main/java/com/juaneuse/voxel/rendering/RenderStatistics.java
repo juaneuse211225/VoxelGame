@@ -1,0 +1,67 @@
+package com.juaneuse.voxel.rendering;
+
+import com.juaneuse.voxel.engine.world.ChunkCoordinates;
+import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
+
+/** Renderer-owned counters for one frame, plus an interval sample of JVM heap usage. */
+public final class RenderStatistics {
+    private static final long HEAP_SAMPLE_INTERVAL_NS = 250_000_000L;
+    private static final Runtime RUNTIME = Runtime.getRuntime();
+
+    final Long worldSeed;
+    int fps;
+    float frameSeconds;
+    double playerX, playerY, playerZ;
+    int chunkX, chunkY, chunkZ;
+    int totalSlots, allocatedChunks, activeMeshes, submittedMeshes, culledMeshes, pendingChunks;
+    int rebuildAttempts, rebuiltChunks, rebuildFailures;
+    long rebuildNs, submittedVertices, submittedTriangles;
+    long heapUsedBytes, heapCommittedBytes;
+    private boolean sampledHeap;
+    private long lastHeapSample;
+
+    RenderStatistics(Long worldSeed) {
+        this.worldSeed = worldSeed;
+    }
+
+    void beginFrame(float duration, int fps, double x, double y, double z) {
+        frameSeconds = duration;
+        this.fps = fps;
+        playerX = x;
+        playerY = y;
+        playerZ = z;
+        chunkX = ChunkCoordinates.chunk((int) Math.floor(x));
+        chunkY = ChunkCoordinates.chunk((int) Math.floor(y));
+        chunkZ = ChunkCoordinates.chunk((int) Math.floor(z));
+        submittedMeshes = 0;
+        culledMeshes = 0;
+        submittedVertices = 0;
+        submittedTriangles = 0;
+    }
+
+    void recordWorld(FiniteVoxelWorld world, int meshCount, ChunkRebuildQueue rebuilds) {
+        totalSlots = world.getChunkCapacity();
+        allocatedChunks = world.getAllocatedChunkCount();
+        activeMeshes = meshCount;
+        pendingChunks = world.getDirtyChunkCount();
+        rebuildAttempts = rebuilds.attempts();
+        rebuiltChunks = rebuilds.successes();
+        rebuildFailures = rebuilds.failures();
+        rebuildNs = rebuilds.elapsedNs();
+    }
+
+    void submit(int vertices, int triangles) {
+        submittedMeshes++;
+        submittedVertices += vertices;
+        submittedTriangles += triangles;
+    }
+
+    void sampleHeap(long now) {
+        if (!sampledHeap || now - lastHeapSample >= HEAP_SAMPLE_INTERVAL_NS) {
+            sampledHeap = true;
+            lastHeapSample = now;
+            heapCommittedBytes = RUNTIME.totalMemory();
+            heapUsedBytes = heapCommittedBytes - RUNTIME.freeMemory();
+        }
+    }
+}

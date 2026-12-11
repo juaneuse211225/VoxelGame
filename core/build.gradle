@@ -4,6 +4,11 @@ eclipse.project.name = appName + '-core'
 dependencies {
   implementation project(':engine')
 
+  testImplementation platform("org.junit:junit-bom:$junitVersion")
+  testImplementation 'org.junit.jupiter:junit-jupiter'
+  testImplementation "org.assertj:assertj-core:$assertjVersion"
+  testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
   api "com.badlogicgames.gdx:gdx-freetype:$gdxVersion"
   api "com.badlogicgames.gdx:gdx:$gdxVersion"
 

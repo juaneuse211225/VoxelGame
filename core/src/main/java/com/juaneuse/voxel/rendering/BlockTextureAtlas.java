@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
@@ -19,11 +20,14 @@ final class BlockTextureAtlas implements Disposable {
     private TextureAtlas atlas;
 
     BlockTextureAtlas() {
-        atlas = new TextureAtlas(Gdx.files.internal("terrain/blocks.atlas"));
+        FileHandle descriptor = Gdx.files.internal("terrain/blocks.atlas");
+        var data = new TextureAtlas.TextureAtlasData(descriptor, descriptor.parent(), false);
+        atlas = new TextureAtlas();
         try {
-            if (atlas.getTextures().size != 1) {
+            if (data.getPages().size != 1) {
                 throw new IllegalStateException("Expected a single terrain atlas page");
             }
+            atlas.load(data);
             texture().setFilter(TextureFilter.Nearest, TextureFilter.Nearest);
             for (TextureAtlas.AtlasRegion region : atlas.getRegions()) {
                 if (region.rotate || region.packedWidth != region.originalWidth
@@ -42,11 +46,7 @@ final class BlockTextureAtlas implements Disposable {
                 }
             }
         } catch (RuntimeException | Error failure) {
-            try {
-                dispose();
-            } catch (RuntimeException | Error cleanupFailure) {
-                failure.addSuppressed(cleanupFailure);
-            }
+            GraphicsDisposal.release(failure, this);
             throw failure;
         }
     }

@@ -1,7 +1,9 @@
 package com.juaneuse.voxel.engine.world;
 
-import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.ObjLongConsumer;
 
 import static com.juaneuse.voxel.engine.world.ChunkCoordinates.SIZE;
 import static com.juaneuse.voxel.engine.world.ChunkCoordinates.chunk;
@@ -22,7 +24,10 @@ public final class FiniteVoxelWorld implements VoxelAccess {
     private final int chunksZ;
     // An unallocated chunk consists entirely of air.
     private final Chunk[] chunks;
-    private final Set<ChunkPos> dirtyChunks = new HashSet<>();
+    // Keep insertion order for fair scheduling. Each new edit updates the revision without moving the entry.
+    private final Map<ChunkPos, Long> dirtyChunks = new LinkedHashMap<>();
+    private long dirtyRevision;
+    private int allocatedChunks;
 
     public FiniteVoxelWorld(int width, int height, int depth) {
         if (width <= 0 || height <= 0 || depth <= 0) {
@@ -56,6 +61,15 @@ public final class FiniteVoxelWorld implements VoxelAccess {
         return chunksZ;
     }
 
+    public int getChunkCapacity() {
+        return chunks.length;
+    }
+
+    /** Number of instantiated chunk objects, including previously edited empty chunks. */
+    public int getAllocatedChunkCount() {
+        return allocatedChunks;
+    }
+
     public int getWidth() {
         return width;
     }
@@ -76,7 +90,22 @@ public final class FiniteVoxelWorld implements VoxelAccess {
 
     /** Returns a snapshot. Reading it leaves all pending updates in place. */
     public Set<ChunkPos> getDirtyChunks() {
-        return dirtyChunks.isEmpty() ? Set.of() : Set.copyOf(dirtyChunks);
+        return dirtyChunks.isEmpty() ? Set.of() : Set.copyOf(dirtyChunks.keySet());
+    }
+
+    public int getDirtyChunkCount() {
+        return dirtyChunks.size();
+    }
+
+    /** Visits pending chunks in first-dirtied order. The visitor must not mutate the world. */
+    public void forEachDirtyChunk(ObjLongConsumer<ChunkPos> visitor) {
+        for (var entry : dirtyChunks.entrySet()) {
+            visitor.accept(entry.getKey(), entry.getValue());
+        }
+    }
+
+    private void markDirty(ChunkPos position) {
+        dirtyChunks.put(position, ++dirtyRevision);
     }
 
     /** Acknowledge a successful rebuild on the world thread, before the next edit. */
@@ -117,16 +146,17 @@ public final class FiniteVoxelWorld implements VoxelAccess {
             }
             data = new Chunk(new ChunkPos(cx, cy, cz));
             chunks[index] = data;
+            allocatedChunks++;
         }
         int lx = local(x), ly = local(y), lz = local(z);
         if (data.setBlockId(lx, ly, lz, blockId)) {
-            dirtyChunks.add(data.position());
-            if (lx == 0 && cx > 0) dirtyChunks.add(new ChunkPos(cx - 1, cy, cz));
-            if (lx == SIZE - 1 && cx + 1 < chunksX) dirtyChunks.add(new ChunkPos(cx + 1, cy, cz));
-            if (ly == 0 && cy > 0) dirtyChunks.add(new ChunkPos(cx, cy - 1, cz));
-            if (ly == SIZE - 1 && cy + 1 < chunksY) dirtyChunks.add(new ChunkPos(cx, cy + 1, cz));
-            if (lz == 0 && cz > 0) dirtyChunks.add(new ChunkPos(cx, cy, cz - 1));
-            if (lz == SIZE - 1 && cz + 1 < chunksZ) dirtyChunks.add(new ChunkPos(cx, cy, cz + 1));
+            markDirty(data.position());
+            if (lx == 0 && cx > 0) markDirty(new ChunkPos(cx - 1, cy, cz));
+            if (lx == SIZE - 1 && cx + 1 < chunksX) markDirty(new ChunkPos(cx + 1, cy, cz));
+            if (ly == 0 && cy > 0) markDirty(new ChunkPos(cx, cy - 1, cz));
+            if (ly == SIZE - 1 && cy + 1 < chunksY) markDirty(new ChunkPos(cx, cy + 1, cz));
+            if (lz == 0 && cz > 0) markDirty(new ChunkPos(cx, cy, cz - 1));
+            if (lz == SIZE - 1 && cz + 1 < chunksZ) markDirty(new ChunkPos(cx, cy, cz + 1));
         }
     }
 
@@ -162,7 +192,8 @@ public final class FiniteVoxelWorld implements VoxelAccess {
             }
         }
         chunks[index] = data;
-        dirtyChunks.add(pos);
+        allocatedChunks++;
+        markDirty(pos);
         if (!data.isEmpty()) {
             markInstalledFace(data, 0, -1, x - 1, y, z);
             markInstalledFace(data, 0, 1, x + 1, y, z);
@@ -186,7 +217,7 @@ public final class FiniteVoxelWorld implements VoxelAccess {
                     default -> data.getBlockId(u, v, edge);
                 };
                 if (id != AIR_ID) {
-                    dirtyChunks.add(new ChunkPos(x, y, z));
+                    markDirty(new ChunkPos(x, y, z));
                     return;
                 }
             }

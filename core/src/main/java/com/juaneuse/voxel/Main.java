@@ -60,7 +60,7 @@ public class Main extends ApplicationAdapter {
     @Override
     public void render() {
 
-        double frameTime = Gdx.graphics.getDeltaTime();
+        float frameTime = Gdx.graphics.getDeltaTime();
         if (touchControls == null) {
             cameraController.updateLook();
             playerController.update(frameTime, cameraController.yawRadians());
@@ -78,9 +78,7 @@ public class Main extends ApplicationAdapter {
             blockInteraction.update(cameraController.getCamera(), player);
         }
 
-        worldRenderer.render(
-            cameraController.getCamera()
-        );
+        worldRenderer.render(cameraController.getCamera(), player.x(), player.y(), player.z(), frameTime);
         if (crosshair != null && (touchControls != null || Gdx.input.isCursorCatched())) {
             renderCrosshair();
         }
