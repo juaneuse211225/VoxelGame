@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import static com.juaneuse.voxel.engine.world.FiniteVoxelWorld.AIR_ID;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 class FiniteVoxelWorldTest {
@@ -87,5 +88,27 @@ class FiniteVoxelWorldTest {
 
     private static byte coordinateId(int x, int y, int z) {
         return (byte) (1 + (x + 7 * y + 31 * z) % 255);
+    }
+
+    @Test
+    void installsADefensiveCopyAndClipsAFiniteEdge() {
+        var world = new FiniteVoxelWorld(17, 18, 19);
+        var source = new Chunk(new ChunkPos(1, 1, 1));
+        source.setBlockId(0, 1, 2, (byte) 255);
+        source.setBlockId(1, 1, 2, (byte) 3);
+        world.installChunk(source);
+        world.getDirtyChunks().forEach(world::acknowledgeChunk);
+        source.setBlockId(0, 1, 2, (byte) 7);
+        assertThat(world.getBlockId(16, 17, 18)).isEqualTo((byte) 255);
+        assertThat(world.getBlockId(17, 17, 18)).isZero();
+        assertThat(world.getDirtyChunks()).isEmpty();
+        assertThatThrownBy(() -> world.installChunk(source))
+                .isInstanceOf(IllegalStateException.class);
+        world.setBlockId(0, 0, 0, (byte) 1);
+        world.setBlockId(0, 0, 0, (byte) 0);
+        assertThatThrownBy(() -> world.installChunk(new Chunk(new ChunkPos(0, 0, 0))))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> world.installChunk(new Chunk(new ChunkPos(-1, 0, 0))))
+                .isInstanceOf(IndexOutOfBoundsException.class);
     }
 }

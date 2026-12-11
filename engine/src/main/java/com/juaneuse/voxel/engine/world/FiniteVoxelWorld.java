@@ -3,11 +3,17 @@ package com.juaneuse.voxel.engine.world;
 import java.util.HashSet;
 import java.util.Set;
 
-/** A fixed-size grid of block IDs, with coordinates starting at zero. */
-public final class FiniteVoxelWorld {
-    public static final byte AIR_ID = 0;
-    public static final int CHUNK_SIZE = 16;
+import static com.juaneuse.voxel.engine.world.ChunkCoordinates.SIZE;
+import static com.juaneuse.voxel.engine.world.ChunkCoordinates.chunk;
+import static com.juaneuse.voxel.engine.world.ChunkCoordinates.local;
 
+/** A fixed-size grid of block IDs, with coordinates starting at zero. */
+public final class FiniteVoxelWorld implements VoxelAccess {
+    public static final byte AIR_ID = VoxelAccess.AIR_ID;
+    /** Compatibility alias. Use ChunkCoordinates.SIZE in new code. */
+    public static final int CHUNK_SIZE = SIZE;
+
+    private final VoxelBounds bounds;
     private final int width;
     private final int height;
     private final int depth;
@@ -15,7 +21,7 @@ public final class FiniteVoxelWorld {
     private final int chunksY;
     private final int chunksZ;
     // An unallocated chunk consists entirely of air.
-    private final byte[][] chunks;
+    private final Chunk[] chunks;
     private final Set<ChunkPos> dirtyChunks = new HashSet<>();
 
     public FiniteVoxelWorld(int width, int height, int depth) {
@@ -28,13 +34,14 @@ public final class FiniteVoxelWorld {
             throw new IllegalArgumentException("World volume exceeds the maximum array size");
         }
 
+        bounds = new VoxelBounds(0, 0, 0, width, height, depth);
         this.width = width;
         this.height = height;
         this.depth = depth;
-        chunksX = 1 + (width - 1) / CHUNK_SIZE;
-        chunksY = 1 + (height - 1) / CHUNK_SIZE;
-        chunksZ = 1 + (depth - 1) / CHUNK_SIZE;
-        chunks = new byte[chunksX * chunksY * chunksZ][];
+        chunksX = 1 + chunk(width - 1);
+        chunksY = 1 + chunk(height - 1);
+        chunksZ = 1 + chunk(depth - 1);
+        chunks = new Chunk[chunksX * chunksY * chunksZ];
     }
 
     public int getChunksX() {
@@ -82,8 +89,18 @@ public final class FiniteVoxelWorld {
         if (!isInside(x, y, z)) {
             return AIR_ID;
         }
-        byte[] chunk = chunks[chunkIndex(x, y, z)];
-        return chunk == null ? AIR_ID : chunk[localIndex(x, y, z)];
+        Chunk data = chunks[chunkIndex(chunk(x), chunk(y), chunk(z))];
+        return data == null ? AIR_ID : data.getBlockId(local(x), local(y), local(z));
+    }
+
+    @Override
+    public int sample(int x, int y, int z) {
+        return Byte.toUnsignedInt(getBlockId(x, y, z));
+    }
+
+    @Override
+    public VoxelBounds bounds() {
+        return bounds;
     }
 
     /** Ignores writes outside the world. */
@@ -91,60 +108,96 @@ public final class FiniteVoxelWorld {
         if (!isInside(x, y, z)) {
             return;
         }
-        int index = chunkIndex(x, y, z);
-        byte[] chunk = chunks[index];
-        if (chunk == null) {
+        int cx = chunk(x), cy = chunk(y), cz = chunk(z);
+        int index = chunkIndex(cx, cy, cz);
+        Chunk data = chunks[index];
+        if (data == null) {
             if (blockId == AIR_ID) {
                 return;
             }
-            chunk = new byte[CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE];
-            chunks[index] = chunk;
+            data = new Chunk(new ChunkPos(cx, cy, cz));
+            chunks[index] = data;
         }
-        int localIndex = localIndex(x, y, z);
-        if (chunk[localIndex] == blockId) {
+        int lx = local(x), ly = local(y), lz = local(z);
+        if (data.setBlockId(lx, ly, lz, blockId)) {
+            dirtyChunks.add(data.position());
+            if (lx == 0 && cx > 0) dirtyChunks.add(new ChunkPos(cx - 1, cy, cz));
+            if (lx == SIZE - 1 && cx + 1 < chunksX) dirtyChunks.add(new ChunkPos(cx + 1, cy, cz));
+            if (ly == 0 && cy > 0) dirtyChunks.add(new ChunkPos(cx, cy - 1, cz));
+            if (ly == SIZE - 1 && cy + 1 < chunksY) dirtyChunks.add(new ChunkPos(cx, cy + 1, cz));
+            if (lz == 0 && cz > 0) dirtyChunks.add(new ChunkPos(cx, cy, cz - 1));
+            if (lz == SIZE - 1 && cz + 1 < chunksZ) dirtyChunks.add(new ChunkPos(cx, cy, cz + 1));
+        }
+    }
+
+    /**
+     * Copies data into a previously unused slot, discarding cells beyond a partial finite edge.
+     * The caller retains its chunk. An installed or edited slot, even if cleared, cannot be replaced.
+     * Invalid positions and occupied slots throw without changing the world.
+     */
+    public void installChunk(Chunk source) {
+        ChunkPos pos = source.position();
+        int x = pos.x(), y = pos.y(), z = pos.z();
+        if (!containsChunk(x, y, z)) {
+            throw new IndexOutOfBoundsException("Chunk outside finite world");
+        }
+        int index = chunkIndex(x, y, z);
+        if (chunks[index] != null) {
+            throw new IllegalStateException("Chunk already installed or edited: " + pos);
+        }
+        int w = Math.min(SIZE, width - ChunkCoordinates.global(x, 0));
+        int h = Math.min(SIZE, height - ChunkCoordinates.global(y, 0));
+        int d = Math.min(SIZE, depth - ChunkCoordinates.global(z, 0));
+        Chunk data;
+        if (w == SIZE && h == SIZE && d == SIZE) {
+            data = source.copy();
+        } else {
+            data = new Chunk(pos);
+            for (int lz = 0; lz < d; lz++) {
+                for (int ly = 0; ly < h; ly++) {
+                    for (int lx = 0; lx < w; lx++) {
+                        data.setBlockId(lx, ly, lz, source.getBlockId(lx, ly, lz));
+                    }
+                }
+            }
+        }
+        chunks[index] = data;
+        dirtyChunks.add(pos);
+        if (!data.isEmpty()) {
+            markInstalledFace(data, 0, -1, x - 1, y, z);
+            markInstalledFace(data, 0, 1, x + 1, y, z);
+            markInstalledFace(data, 1, -1, x, y - 1, z);
+            markInstalledFace(data, 1, 1, x, y + 1, z);
+            markInstalledFace(data, 2, -1, x, y, z - 1);
+            markInstalledFace(data, 2, 1, x, y, z + 1);
+        }
+    }
+
+    private void markInstalledFace(Chunk data, int axis, int direction, int x, int y, int z) {
+        if (!containsChunk(x, y, z)) {
             return;
         }
-        chunk[localIndex] = blockId;
-        markAffectedChunks(x, y, z);
-    }
-
-    private void markAffectedChunks(int x, int y, int z) {
-        int chunkX = x / CHUNK_SIZE;
-        int chunkY = y / CHUNK_SIZE;
-        int chunkZ = z / CHUNK_SIZE;
-        dirtyChunks.add(new ChunkPos(chunkX, chunkY, chunkZ));
-
-        int neighborX = boundaryNeighbor(x, width);
-        int neighborY = boundaryNeighbor(y, height);
-        int neighborZ = boundaryNeighbor(z, depth);
-        if (neighborX != chunkX) {
-            dirtyChunks.add(new ChunkPos(neighborX, chunkY, chunkZ));
-        }
-        if (neighborY != chunkY) {
-            dirtyChunks.add(new ChunkPos(chunkX, neighborY, chunkZ));
-        }
-        if (neighborZ != chunkZ) {
-            dirtyChunks.add(new ChunkPos(chunkX, chunkY, neighborZ));
+        int edge = direction < 0 ? 0 : SIZE - 1;
+        for (int v = 0; v < SIZE; v++) {
+            for (int u = 0; u < SIZE; u++) {
+                byte id = switch (axis) {
+                    case 0 -> data.getBlockId(edge, u, v);
+                    case 1 -> data.getBlockId(u, edge, v);
+                    default -> data.getBlockId(u, v, edge);
+                };
+                if (id != AIR_ID) {
+                    dirtyChunks.add(new ChunkPos(x, y, z));
+                    return;
+                }
+            }
         }
     }
 
-    /** Returns the owning chunk when there is no face across a chunk boundary. */
-    private static int boundaryNeighbor(int coordinate, int limit) {
-        int local = coordinate % CHUNK_SIZE;
-        if (local == 0 && coordinate > 0) {
-            return coordinate / CHUNK_SIZE - 1;
-        }
-        if (local == CHUNK_SIZE - 1 && coordinate + 1 < limit) {
-            return coordinate / CHUNK_SIZE + 1;
-        }
-        return coordinate / CHUNK_SIZE;
+    private boolean containsChunk(int x, int y, int z) {
+        return x >= 0 && x < chunksX && y >= 0 && y < chunksY && z >= 0 && z < chunksZ;
     }
 
     private int chunkIndex(int x, int y, int z) {
-        return ((z / CHUNK_SIZE) * chunksY + y / CHUNK_SIZE) * chunksX + x / CHUNK_SIZE;
-    }
-
-    private static int localIndex(int x, int y, int z) {
-        return ((z % CHUNK_SIZE) * CHUNK_SIZE + y % CHUNK_SIZE) * CHUNK_SIZE + x % CHUNK_SIZE;
+        return (z * chunksY + y) * chunksX + x;
     }
 }

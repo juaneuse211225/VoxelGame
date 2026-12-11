@@ -49,6 +49,8 @@ Initial objectives:
 - Separate world data from rendering.
 - Prepare the foundations for chunks, meshes and collision detection.
 
+Chunks are independent voxel containers. Meshing, raycasting and collision use read-only voxel access with explicit bounds and distinct unavailable data. The playable world remains finite.
+
 Implement only the objective requested by the developer.
 
 Do not implement infinite worlds, networking, modding, survival mechanics or community services during this phase unless explicitly requested.

@@ -85,4 +85,17 @@ class DirtyChunksTest {
         world.setBlockId(15, 2, 2, AIR_ID);
         assertThat(world.getDirtyChunks()).containsExactlyInAnyOrder(ORIGIN, neighbor);
     }
+
+    @Test
+    void installationInvalidatesOnlyTheOwnerAndOccupiedFaces() {
+        var world = new FiniteVoxelWorld(48, 48, 48);
+        var source = new Chunk(new ChunkPos(1, 1, 1));
+        source.setBlockId(15, 0, 15, (byte) 1);
+        world.installChunk(source);
+        assertThat(world.getDirtyChunks()).containsExactlyInAnyOrder(
+                source.position(), new ChunkPos(2, 1, 1), new ChunkPos(1, 0, 1), new ChunkPos(1, 1, 2));
+        world.getDirtyChunks().forEach(world::acknowledgeChunk);
+        world.setBlockId(31, 16, 31, (byte) 1);
+        assertThat(world.getDirtyChunks()).isEmpty();
+    }
 }

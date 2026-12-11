@@ -1,11 +1,11 @@
 package com.juaneuse.voxel.engine.block;
 
 import com.juaneuse.voxel.engine.mesh.BlockFace;
-import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
+import com.juaneuse.voxel.engine.world.VoxelAccess;
 
 /** Fixed registry for built-in blocks. IDs are independent of enumeration order. */
 public enum BlockDefinition {
-    AIR(FiniteVoxelWorld.AIR_ID, null, null, null),
+    AIR(VoxelAccess.AIR_ID, null, null, null),
     GRASS((byte) 1, "grass_top", "dirt", "grass_side"),
     DIRT((byte) 2, "dirt", "dirt", "dirt"),
     STONE((byte) 3, "stone", "stone", "stone");

@@ -6,15 +6,16 @@ public record RaycastResult(int x, int y, int z, int normalX, int normalY, int n
         return normalX != 0 || normalY != 0 || normalZ != 0;
     }
 
+    /** Adjacent coordinate methods throw if the placement cell exceeds the integer grid. */
     public int adjacentX() {
-        return x + normalX;
+        return Math.addExact(x, normalX);
     }
 
     public int adjacentY() {
-        return y + normalY;
+        return Math.addExact(y, normalY);
     }
 
     public int adjacentZ() {
-        return z + normalZ;
+        return Math.addExact(z, normalZ);
     }
 }

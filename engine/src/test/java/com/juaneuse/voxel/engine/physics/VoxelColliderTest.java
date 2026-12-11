@@ -1,6 +1,7 @@
 package com.juaneuse.voxel.engine.physics;
 
 import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
+import com.juaneuse.voxel.engine.world.VoxelAccess;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -118,5 +119,25 @@ class VoxelColliderTest {
     @Test
     void rejectsNonFiniteMotion() {
         assertThatIllegalArgumentException().isThrownBy(() -> VoxelCollider.move(world, body, 0, Double.NaN, 0));
+    }
+
+    @Test
+    void slidesAndLandsAfterSweepingAcrossANegativeChunkBoundary() {
+        VoxelAccess world = (x, y, z) -> x == -17 && y == 0 || y == -2 ? 1 : 0;
+        var box = new Aabb(-20, 0, -2, -19, 1, -1);
+        var motion = VoxelCollider.move(world, box, 5000, -2, 2);
+        assertThat(motion.dx()).isEqualTo(2);
+        assertThat(motion.dz()).isEqualTo(2);
+        assertThat(motion.dy()).isEqualTo(-1);
+        assertThat(motion.hitFloor()).isTrue();
+    }
+
+    @Test
+    void blocksAtUnavailableCeilingsAndDetectsContactAtNegativePlanes() {
+        VoxelAccess world = (x, y, z) -> y == -2 ? VoxelAccess.UNAVAILABLE : 0;
+        var box = new Aabb(-4, -4, -4, -3, -2, -3);
+        var motion = VoxelCollider.move(world, box, 0, 10, 0);
+        assertThat(motion.dy()).isZero();
+        assertThat(motion.hitCeiling()).isTrue();
     }
 }

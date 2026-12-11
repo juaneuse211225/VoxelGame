@@ -35,6 +35,12 @@ Desktop and Android start in a finite 128 × 64 × 128 world built from 16 × 16
 
 Edit `WORLD_SEED` in [GameConfig.java](core/src/main/java/com/juaneuse/voxel/core/GameConfig.java) and rebuild to play another terrain. The default long seed is `742019L`. The `TERRAIN` settings use a base height of 24, amplitude 12, frequency 0.025, four octaves, persistence 0.5 and lacunarity 2.0. Generation and meshing happen synchronously at startup.
 
+`ChunkCoordinates` converts global coordinates into chunk indices and local cells on all three axes. For example, global −1 belongs to chunk −1 at local 15. Invalid local coordinates and integer overflow throw. A `Chunk` owns its position and allocates a 4,096-byte voxel array only while it contains solid data.
+
+`TerrainGenerator.generateChunk` creates an independent chunk from its position and the world height. Horizontal coordinates can be negative. Startup uses `generateColumn` to share a temporary heightmap between vertical chunks. The finite world copies chunks on installation, clips partial edge chunks and rejects installation over an edited or previously installed slot. It invalidates the owner and the neighbors along populated faces.
+
+Meshing, raycasting and collision read through `VoxelAccess`. A world may provide a smaller bounds envelope to clip queries. Inside it, unavailable voxels hide neighboring mesh faces, stop rays and block collision sweeps. Beyond the envelope there is air. The playable world still uses a finite grid starting at zero. Infinite storage, streaming and asynchronous generation remain future work.
+
 Set `USE_COLLISION_TEST_WORLD` to `true` and rebuild to use the original 32 × 16 × 32 development layout with its flat floor, L-shaped wall and elevated platform. Near X = 20, Z = 7, jump up the steps or jump underneath the platform to test the low ceiling.
 
 ## Block textures

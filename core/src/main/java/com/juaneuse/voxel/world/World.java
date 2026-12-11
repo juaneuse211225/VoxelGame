@@ -26,9 +26,7 @@ public class World {
 			var generator = new TerrainGenerator(GameConfig.TERRAIN);
 			for (int z = 0; z < blocks.getChunksZ(); z++) {
 				for (int x = 0; x < blocks.getChunksX(); x++) {
-					for (int y = 0; y < blocks.getChunksY(); y++) {
-						generator.generateChunk(blocks, x, y, z);
-					}
+					generator.generateColumn(x, z, blocks.getHeight()).forEach(blocks::installChunk);
 				}
 			}
 		}

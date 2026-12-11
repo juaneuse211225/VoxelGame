@@ -11,7 +11,7 @@ import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.utils.Disposable;
 import com.juaneuse.voxel.engine.mesh.MeshData;
 
-import static com.juaneuse.voxel.engine.world.FiniteVoxelWorld.CHUNK_SIZE;
+import static com.juaneuse.voxel.engine.world.ChunkCoordinates.global;
 
 /** Owns one chunk's GPU buffers. Create, render and dispose on the rendering thread. */
 final class ChunkMesh implements Disposable {
@@ -22,7 +22,7 @@ final class ChunkMesh implements Disposable {
               BlockTextureAtlas atlas) {
         renderable.material = material;
         renderable.environment = lighting;
-        renderable.worldTransform.setToTranslation(x * CHUNK_SIZE, y * CHUNK_SIZE, z * CHUNK_SIZE);
+        renderable.worldTransform.setToTranslation(global(x, 0), global(y, 0), global(z, 0));
 
         float[] vertices = atlas.mapVertices(data);
         // Reserve vertex and index buffer storage now, before publishing the replacement.

@@ -6,6 +6,7 @@ import java.util.Set;
 import com.juaneuse.voxel.engine.block.BlockDefinition;
 import com.juaneuse.voxel.engine.world.ChunkPos;
 import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
+import com.juaneuse.voxel.engine.world.VoxelAccess;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -282,5 +283,32 @@ class ChunkMesherTest {
             assertThat(vertices[c + 4]).isEqualTo(ny);
             assertThat(vertices[c + 5]).isEqualTo(nz);
         }
+    }
+
+    @Test
+    void meshesNegativeAndZeroChunksWithoutExposingTheirSharedFace() {
+        VoxelAccess world = (x, y, z) -> y == 2 && z == 3 && (x == -1 || x == 0) ? 1 : 0;
+        var left = ChunkMesher.build(world, -1, 0, 0);
+        var right = ChunkMesher.build(world, 0, 0, 0);
+        assertGeometry(left, 5);
+        assertGeometry(right, 5);
+        assertMissingNormal(left, 0, 1);
+        assertMissingNormal(right, 0, -1);
+        for (int i = 0; i < left.vertices().length; i += FLOATS_PER_VERTEX) {
+            assertThat(left.vertices()[i]).isBetween(15f, 16f);
+        }
+        assertThat(left.faceTextures()).contains("grass_top", "grass_side", "dirt");
+    }
+
+    @Test
+    void suppressesFacesAgainstUnavailableNeighborsAndDoesNotWrapIntegerEdges() {
+        VoxelAccess missing = (x, y, z) -> x < 0 ? VoxelAccess.UNAVAILABLE
+                : x == 0 && y == 2 && z == 3 ? 1 : 0;
+        assertGeometry(ChunkMesher.build(missing, 0, 0, 0), 5);
+        VoxelAccess edge = (x, y, z) -> {
+            if (x == Integer.MIN_VALUE) throw new AssertionError("Wrapped neighbor coordinate");
+            return x == Integer.MAX_VALUE && y == 2 && z == 3 ? 1 : 0;
+        };
+        assertGeometry(ChunkMesher.build(edge, 134217727, 0, 0), 6);
     }
 }

@@ -1,10 +1,12 @@
 package com.juaneuse.voxel.engine.mesh;
 
 import com.juaneuse.voxel.engine.block.BlockDefinition;
-import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
+import com.juaneuse.voxel.engine.world.ChunkCoordinates;
+import com.juaneuse.voxel.engine.world.VoxelAccess;
+import com.juaneuse.voxel.engine.world.VoxelBounds;
 
-import static com.juaneuse.voxel.engine.world.FiniteVoxelWorld.AIR_ID;
-import static com.juaneuse.voxel.engine.world.FiniteVoxelWorld.CHUNK_SIZE;
+import static com.juaneuse.voxel.engine.world.VoxelAccess.AIR_ID;
+import static com.juaneuse.voxel.engine.world.ChunkCoordinates.SIZE;
 
 public final class ChunkMesher {
     private static final BlockFace[] FACES = BlockFace.values();
@@ -12,17 +14,21 @@ public final class ChunkMesher {
     private ChunkMesher() {
     }
 
-    public static MeshData build(FiniteVoxelWorld world, int chunkX, int chunkY, int chunkZ) {
-        if (chunkX < 0 || chunkX >= world.getChunksX() || chunkY < 0 || chunkY >= world.getChunksY()
-                || chunkZ < 0 || chunkZ >= world.getChunksZ()) {
-            throw new IndexOutOfBoundsException("Chunk outside finite world");
+    /** Unavailable cells are skipped, and faces against unavailable neighbors are suppressed. */
+    public static MeshData build(VoxelAccess world, int chunkX, int chunkY, int chunkZ) {
+        int originX = ChunkCoordinates.global(chunkX, 0);
+        int originY = ChunkCoordinates.global(chunkY, 0);
+        int originZ = ChunkCoordinates.global(chunkZ, 0);
+        var bounds = world.bounds();
+        long lowX = Math.max(originX, bounds.minX()), highX = Math.min((long) originX + SIZE, bounds.maxX());
+        long lowY = Math.max(originY, bounds.minY()), highY = Math.min((long) originY + SIZE, bounds.maxY());
+        long lowZ = Math.max(originZ, bounds.minZ()), highZ = Math.min((long) originZ + SIZE, bounds.maxZ());
+        if (lowX >= highX || lowY >= highY || lowZ >= highZ) {
+            throw new IndexOutOfBoundsException("Chunk outside voxel bounds");
         }
-        int originX = chunkX * CHUNK_SIZE;
-        int originY = chunkY * CHUNK_SIZE;
-        int originZ = chunkZ * CHUNK_SIZE;
-        int width = Math.min(CHUNK_SIZE, world.getWidth() - originX);
-        int height = Math.min(CHUNK_SIZE, world.getHeight() - originY);
-        int depth = Math.min(CHUNK_SIZE, world.getDepth() - originZ);
+        int startX = (int) (lowX - originX), width = (int) (highX - lowX);
+        int startY = (int) (lowY - originY), height = (int) (highY - lowY);
+        int startZ = (int) (lowZ - originZ), depth = (int) (highZ - lowZ);
 
         // Keep six visibility bits per cell so output buffers can be sized exactly.
         byte[] masks = new byte[width * height * depth];
@@ -31,7 +37,7 @@ public final class ChunkMesher {
         for (int z = 0; z < depth; z++) {
             for (int y = 0; y < height; y++) {
                 for (int x = 0; x < width; x++) {
-                    int mask = visibleFaces(world, originX + x, originY + y, originZ + z);
+                    int mask = visibleFaces(world, originX + startX + x, originY + startY + y, originZ + startZ + z);
                     masks[cell++] = (byte) mask;
                     faceCount += Integer.bitCount(mask);
                 }
@@ -57,10 +63,10 @@ public final class ChunkMesher {
             if (masks[i] == 0) {
                 continue;
             }
-            int x = i % width;
-            int y = (i / width) % height;
-            int z = i / (width * height);
-            BlockDefinition block = BlockDefinition.fromId(world.getBlockId(originX + x, originY + y, originZ + z));
+            int x = startX + i % width;
+            int y = startY + (i / width) % height;
+            int z = startZ + i / (width * height);
+            BlockDefinition block = BlockDefinition.fromId((byte) world.sample(originX + x, originY + y, originZ + z));
             for (BlockFace face : FACES) {
                 if ((masks[i] & (1 << face.ordinal())) == 0) {
                     continue;
@@ -79,16 +85,20 @@ public final class ChunkMesher {
         return new MeshData(vertices, indices, faceTextures);
     }
 
-    private static int visibleFaces(FiniteVoxelWorld world, int x, int y, int z) {
-        if (world.getBlockId(x, y, z) == AIR_ID) {
+    private static int visibleFaces(VoxelAccess world, int x, int y, int z) {
+        if (world.sample(x, y, z) <= AIR_ID) {
             return 0;
         }
         int mask = 0;
         for (BlockFace face : FACES) {
-            if (world.getBlockId(x + face.dx, y + face.dy, z + face.dz) == AIR_ID) {
+            if (isAir(world, (long) x + face.dx, (long) y + face.dy, (long) z + face.dz)) {
                 mask |= 1 << face.ordinal();
             }
         }
         return mask;
+    }
+    private static boolean isAir(VoxelAccess world, long x, long y, long z) {
+        return !VoxelBounds.INT_GRID.contains(x, y, z)
+                || world.sample((int) x, (int) y, (int) z) == AIR_ID;
     }
 }

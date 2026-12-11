@@ -1,6 +1,7 @@
 package com.juaneuse.voxel.engine.raycast;
 
 import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
+import com.juaneuse.voxel.engine.world.VoxelAccess;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -129,5 +130,23 @@ class VoxelRaycasterTest {
 
         assertThatIllegalArgumentException().isThrownBy(
                 () -> VoxelRaycaster.cast(world, Double.POSITIVE_INFINITY, 0, 0, -1, 0, 0, 6));
+    }
+
+    @Test
+    void crossesZeroAndReportsNegativeCoordinatesAndEntryFaces() {
+        VoxelAccess world = (x, y, z) -> (x == -17 || x == 1) && y == 0 && z == 0 ? 255 : 0;
+        assertThat(VoxelRaycaster.cast(world, -.5, .5, .5, 1, 0, 0, 1.5))
+                .isEqualTo(new RaycastResult(1, 0, 0, -1, 0, 0, 1.5));
+        assertThat(VoxelRaycaster.cast(world, -.5, .5, .5, -1, 0, 0, 15.5))
+                .isEqualTo(new RaycastResult(-17, 0, 0, 1, 0, 0, 15.5));
+        assertThat(VoxelRaycaster.cast(world, -.5, .5, .5, 1, 0, 0, 1.49)).isNull();
+    }
+
+    @Test
+    void stopsAtMissingDataAndAtTheIntegerCoordinateLimit() {
+        VoxelAccess missing = (x, y, z) -> x == -1 ? VoxelAccess.UNAVAILABLE : x == -2 ? 1 : 0;
+        assertThat(VoxelRaycaster.cast(missing, .5, .5, .5, -1, 0, 0, 10)).isNull();
+        VoxelAccess edge = (x, y, z) -> x == Integer.MIN_VALUE ? 1 : 0;
+        assertThat(VoxelRaycaster.cast(edge, Integer.MAX_VALUE - .5, .5, .5, 1, 0, 0, 10)).isNull();
     }
 }

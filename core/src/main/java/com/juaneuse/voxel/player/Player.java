@@ -4,7 +4,7 @@ import com.juaneuse.voxel.core.GameConfig;
 import com.juaneuse.voxel.engine.physics.Aabb;
 import com.juaneuse.voxel.engine.physics.CollisionResult;
 import com.juaneuse.voxel.engine.physics.VoxelCollider;
-import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
+import com.juaneuse.voxel.engine.world.VoxelAccess;
 
 /** Physical position is the center of the feet in world coordinates. */
 public final class Player {
@@ -39,7 +39,7 @@ public final class Player {
         return new Aabb(x - radius, y, z - radius, x + radius, y + GameConfig.PLAYER_HEIGHT, z + radius);
     }
 
-    void step(FiniteVoxelWorld world, double speedX, double speedZ, boolean jump, double dt) {
+    void step(VoxelAccess world, double speedX, double speedZ, boolean jump, double dt) {
         velocityX = speedX;
         velocityZ = speedZ;
         Aabb body = bounds();
