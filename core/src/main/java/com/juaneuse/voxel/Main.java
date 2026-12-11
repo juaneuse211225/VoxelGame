@@ -3,15 +3,18 @@ package com.juaneuse.voxel;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Application.ApplicationType;
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.juaneuse.voxel.core.GameConfig;
 import com.juaneuse.voxel.engine.block.BlockDefinition;
 import com.juaneuse.voxel.input.TouchControls;
 import com.juaneuse.voxel.player.BlockInteractionController;
 import com.juaneuse.voxel.player.CameraController;
 import com.juaneuse.voxel.player.Player;
 import com.juaneuse.voxel.player.PlayerController;
+import com.juaneuse.voxel.rendering.DebugOverlay;
 import com.juaneuse.voxel.rendering.WorldRenderer;
 import com.juaneuse.voxel.world.World;
 
@@ -27,6 +30,8 @@ public class Main extends ApplicationAdapter {
     private ShapeRenderer crosshair;
     private TouchControls touchControls;
     private InputProcessor previousInputProcessor;
+    private DebugOverlay overlay;
+    private boolean overlayEnabled;
 
     @Override
     public void create() {
@@ -49,6 +54,7 @@ public class Main extends ApplicationAdapter {
                     touchControls = new TouchControls(cameraController, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                     previousInputProcessor = Gdx.input.getInputProcessor();
                     Gdx.input.setInputProcessor(touchControls);
+                    setOverlayEnabled(GameConfig.ANDROID_DEBUG_OVERLAY);
                 }
             } catch (RuntimeException | Error failure) {
                 dispose();
@@ -59,6 +65,9 @@ public class Main extends ApplicationAdapter {
 
     @Override
     public void render() {
+        if (Gdx.app.getType() == ApplicationType.Desktop && Gdx.input.isKeyJustPressed(Input.Keys.F3)) {
+            setOverlayEnabled(!overlayEnabled);
+        }
 
         float frameTime = Gdx.graphics.getDeltaTime();
         if (touchControls == null) {
@@ -82,6 +91,16 @@ public class Main extends ApplicationAdapter {
         if (crosshair != null && (touchControls != null || Gdx.input.isCursorCatched())) {
             renderCrosshair();
         }
+        if (overlayEnabled) {
+            overlay.render(worldRenderer.statistics());
+        }
+    }
+
+    private void setOverlayEnabled(boolean enabled) {
+        if (enabled && overlay == null) {
+            overlay = new DebugOverlay(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        }
+        overlayEnabled = enabled;
     }
 
     private void renderCrosshair() {
@@ -119,6 +138,9 @@ public class Main extends ApplicationAdapter {
             touchControls.resize(width, height);
         }
 
+        if (overlay != null) {
+            overlay.resize(width, height);
+        }
         Gdx.gl.glViewport(0, 0, width, height);
     }
 
@@ -142,9 +164,18 @@ public class Main extends ApplicationAdapter {
                 crosshair = null;
             }
         } finally {
-            if (worldRenderer != null) {
-                worldRenderer.dispose();
-                worldRenderer = null;
+            try {
+                if (overlay != null) {
+                    DebugOverlay owned = overlay;
+                    overlay = null;
+                    owned.dispose();
+                }
+            } finally {
+                if (worldRenderer != null) {
+                    WorldRenderer owned = worldRenderer;
+                    worldRenderer = null;
+                    owned.dispose();
+                }
             }
         }
     }

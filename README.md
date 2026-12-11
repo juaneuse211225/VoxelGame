@@ -43,6 +43,20 @@ Meshing, raycasting and collision read through `VoxelAccess`. A world may provid
 
 Set `USE_COLLISION_TEST_WORLD` to `true` and rebuild to use the original 32 × 16 × 32 development layout with its flat floor, L-shaped wall and elevated platform. Near X = 20, Z = 7, jump up the steps or jump underneath the platform to test the low ceiling.
 
+## Rendering diagnostics
+
+Desktop **F3** toggles a debug overlay. It starts hidden. Set `ANDROID_DEBUG_OVERLAY` in [GameConfig.java](core/src/main/java/com/juaneuse/voxel/core/GameConfig.java) and rebuild to show it on Android.
+
+- `CHUNK_FRUSTUM_CULLING` controls whether the renderer skips meshes outside the camera frustum. It uses a cached world-space box per mesh and keeps intersecting chunks. Voxel data, simulation and GPU meshes remain resident when culled.
+- Startup generation and meshing are synchronous. During play, `MAX_MESH_REBUILDS_PER_FRAME` and `MESH_REBUILD_BUDGET_NS` default to two attempts and four milliseconds. A rebuild already in progress can exceed the budget. The frame stops starting work after the budget is spent.
+- Rebuilds prefer nearby chunks by squared distance to their centers, and prefer visible chunks within the same distance band. Equal distances use chunk coordinates. Every fourth attempt takes the oldest eligible entry. The world owns pending entries and repeated edits update the same entry. Failures retain the old mesh and retry after 15, 30, 60 and then 120 frames at most between attempts. A fresh edit makes the entry eligible immediately.
+
+**Frame** is the backend's frame interval and **FPS** its sampled frame rate. **Chunk slots** is finite world capacity, **Allocated** counts instantiated voxel chunk objects including cleared ones, and **Meshes** counts nonempty GPU meshes. **Submitted** and **Culled** partition those meshes for the current view. Submitted vertices and triangles describe submitted geometry, without measuring GPU processing. **Dirty** counts pending chunks after the frame's work, including retries. **Attempts**, **Done**, **Failed** and **Rebuild** cover the current frame. Rebuild time includes selection, construction, upload and cleanup. Java heap shows sampled JVM used and committed memory. The overlay refreshes its text four times per second.
+
+To compare culling, use the same seed, camera position and direction, viewport, graphics settings and frame cap. Compare identical scenes after startup and warm-up with `CHUNK_FRUSTUM_CULLING` on and off. Record submitted geometry, frame times and heap across multiple frames.
+
+For a reproducible edit workload, use the default seed and change the highest solid block to dirt at local X = 3, Z = 3 in each of the first 5 × 4 horizontal chunk columns. Apply all 20 edits before the next render, record peak frame time and the number of frames until the pending count reaches zero, then restore the surface to grass before repeating. Culling reduces submissions where meshes lie outside the view. Its effect on frame time depends on the scene and hardware. Meshing and upload remain on the rendering thread.
+
 ## Block textures
 
 The original placeholder pixel art lives in [assets/in/blocks](assets/in/blocks).
