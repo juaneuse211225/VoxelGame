@@ -2,7 +2,7 @@
 
 ## Project overview
 
-VoxelGame is a commercial voxel sandbox project built with Java and LibGDX.
+Stratawild is the provisional commercial name of the voxel sandbox in the VoxelGame repository. Trademark clearance is pending. The game uses Java and LibGDX.
 
 The current priority is to develop a lightweight, reusable voxel engine independently from game-specific logic.
 

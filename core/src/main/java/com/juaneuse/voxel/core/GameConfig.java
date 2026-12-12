@@ -7,7 +7,7 @@ public final class GameConfig {
 		
 	}
 	
-	public static final String TITLE = "VoxelGame";
+	public static final String TITLE = "Stratawild";
 	
 	public static final int WIN_WIDTH = 1280;
 	public static final int WIN_HEIGTH = 720;

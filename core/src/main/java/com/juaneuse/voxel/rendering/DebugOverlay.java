@@ -51,7 +51,7 @@ public final class DebugOverlay implements Disposable {
         long now = System.nanoTime();
         if (refresh || now - lastRefresh >= REFRESH_NS) {
             String lines = String.format(Locale.ROOT, """
-                    %d FPS | Frame %.2f ms
+                    Stratawild | %d FPS | Frame %.2f ms
                     Player %.1f, %.1f, %.1f | Chunk %d, %d, %d
                     Seed %s
                     Chunk slots %d | Allocated %d | Meshes %d
