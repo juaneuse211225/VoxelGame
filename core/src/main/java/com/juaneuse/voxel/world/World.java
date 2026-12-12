@@ -12,29 +12,46 @@ import com.juaneuse.voxel.engine.world.VoxelWorld;
 public class World {
 
 	private final FiniteVoxelWorld blocks;
+	private final WorldSettings settings;
 	private final int spawnColumnX;
 	private final int spawnColumnZ;
 
 	public World() {
-		this(GameConfig.USE_COLLISION_TEST_WORLD);
+		this(WorldSettings.defaults(GameConfig.WORLD_SEED, false));
 	}
 
 	public World(boolean collisionTestWorld) {
-		if (collisionTestWorld) {
-			blocks = new FiniteVoxelWorld(32, 16, 32);
-			spawnColumnX = 14;
-			spawnColumnZ = 19;
+		this(WorldSettings.defaults(GameConfig.WORLD_SEED, collisionTestWorld));
+	}
+
+	/** Convenience constructor for callers that need a complete world without a renderer. */
+	public World(WorldSettings settings) {
+		this(settings, true);
+	}
+
+	World(WorldSettings settings, boolean generateImmediately) {
+		this.settings = settings;
+		blocks = new FiniteVoxelWorld(settings.width(), settings.height(), settings.depth());
+		spawnColumnX = settings.collisionTest() ? 14 : blocks.getWidth() / 2;
+		spawnColumnZ = settings.collisionTest() ? 19 : blocks.getDepth() / 2;
+		if (generateImmediately) {
+			var generator = new TerrainGenerator(settings.terrain());
+			for (int column = 0; column < generationUnits(); column++) {
+				generate(column, generator);
+			}
+		}
+	}
+
+	int generationUnits() {
+		return settings.collisionTest() ? 1 : blocks.getChunksX() * blocks.getChunksZ();
+	}
+
+	void generate(int column, TerrainGenerator generator) {
+		if (settings.collisionTest()) {
 			generateCollisionTestTerrain();
 		} else {
-			blocks = new FiniteVoxelWorld(GameConfig.WORLD_WIDTH, GameConfig.WORLD_HEIGHT, GameConfig.WORLD_DEPTH);
-			spawnColumnX = blocks.getWidth() / 2;
-			spawnColumnZ = blocks.getDepth() / 2;
-			var generator = new TerrainGenerator(GameConfig.TERRAIN);
-			for (int z = 0; z < blocks.getChunksZ(); z++) {
-				for (int x = 0; x < blocks.getChunksX(); x++) {
-					generator.generateColumn(x, z, blocks.getHeight()).forEach(blocks::installChunk);
-				}
-			}
+			generator.generateColumn(column % blocks.getChunksX(), column / blocks.getChunksX(), blocks.getHeight())
+					.forEach(blocks::installChunk);
 		}
 	}
 

@@ -39,7 +39,7 @@ public class Main extends ApplicationAdapter {
     public void create() {
 
         surfaceAvailable = Gdx.graphics.getWidth() > 0 && Gdx.graphics.getHeight() > 0;
-        world = new World();
+        world = new World(GameConfig.USE_COLLISION_TEST_WORLD);
 
         var spawn = world.findSpawn();
         player = new Player(spawn.x, spawn.y, spawn.z);

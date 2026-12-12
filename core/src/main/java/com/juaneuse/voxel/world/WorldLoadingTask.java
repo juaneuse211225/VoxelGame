@@ -1,0 +1,188 @@
+package com.juaneuse.voxel.world;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
+
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Disposable;
+import com.juaneuse.voxel.engine.terrain.TerrainGenerator;
+import com.juaneuse.voxel.engine.world.ChunkPos;
+import com.juaneuse.voxel.rendering.GraphicsDisposal;
+
+/** One session's initialization on the render thread. Also runs with fake graphics in unit tests. */
+public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S extends Disposable> implements Disposable {
+    public enum Stage { PREPARE, TERRAIN, SPAWN, GRAPHICS, MESHES, SESSION, READY, TRANSFERRED, DISPOSED }
+
+    public interface InitialMeshes extends Disposable {
+        void build(ChunkPos position);
+    }
+
+    @FunctionalInterface
+    public interface SessionFactory<M, S> {
+        /** On success the session owns the meshes. On failure they still belong to the task. */
+        S create(World world, M meshes, Vector3 spawn);
+    }
+
+    private record PendingMesh(ChunkPos position, long revision) {}
+
+    private final WorldSettings settings;
+    private final Function<World, M> createMeshes;
+    private final SessionFactory<M, S> createSession;
+    private final int columnsPerFrame;
+    private final int meshesPerFrame;
+    private final long budgetNs;
+    private final LongSupplier clock;
+    private final List<PendingMesh> pending = new ArrayList<>();
+    private Stage stage = Stage.PREPARE;
+    private World world;
+    private TerrainGenerator generator;
+    private Vector3 spawn;
+    private M meshes;
+    private S session;
+    private int columns, generated, built;
+    private long terrainNs, meshNs, maxUpdateNs;
+
+    public WorldLoadingTask(WorldSettings settings, Function<World, M> createMeshes,
+                            SessionFactory<M, S> createSession, int columnsPerFrame, int meshesPerFrame,
+                            long budgetNs, LongSupplier clock) {
+        if (columnsPerFrame < 1 || meshesPerFrame < 1 || budgetNs < 1) {
+            throw new IllegalArgumentException("Loading budgets must be positive");
+        }
+        this.settings = settings;
+        this.createMeshes = createMeshes;
+        this.createSession = createSession;
+        this.columnsPerFrame = columnsPerFrame;
+        this.meshesPerFrame = meshesPerFrame;
+        this.budgetNs = budgetNs;
+        this.clock = clock;
+    }
+
+    /** A frame works on one stage and checks the shared deadline before starting another unit. */
+    public void update() {
+        long start = clock.getAsLong();
+        Stage current = stage;
+        try {
+            switch (current) {
+                case PREPARE -> {
+                    world = new World(settings, false);
+                    generator = new TerrainGenerator(settings.terrain());
+                    columns = world.generationUnits();
+                    stage = Stage.TERRAIN;
+                }
+                case TERRAIN -> {
+                    for (int i = 0; i < columnsPerFrame && generated < columns && hasTime(start, i); i++) {
+                        world.generate(generated, generator);
+                        generated++;
+                    }
+                    if (generated == columns) {
+                        generator = null;
+                        stage = Stage.SPAWN;
+                    }
+                }
+                case SPAWN -> {
+                    spawn = world.findSpawn();
+                    stage = Stage.GRAPHICS;
+                }
+                case GRAPHICS -> {
+                    prepareMeshWork();
+                    meshes = createMeshes.apply(world);
+                    stage = Stage.MESHES;
+                }
+                case MESHES -> {
+                    for (int i = 0; i < meshesPerFrame && built < pending.size() && hasTime(start, i); i++) {
+                        var work = pending.get(built);
+                        meshes.build(work.position());
+                        world.renderAccess().acknowledgeChunk(work.position(), work.revision());
+                        built++;
+                    }
+                    if (built == pending.size()) {
+                        pending.clear();
+                        stage = Stage.SESSION;
+                    }
+                }
+                case SESSION -> {
+                    session = createSession.create(world, meshes, spawn);
+                    meshes = null;
+                    world = null;
+                    spawn = null;
+                    stage = Stage.READY;
+                }
+                default -> { }
+            }
+        } catch (RuntimeException | Error failure) {
+            GraphicsDisposal.release(failure, this);
+            throw failure;
+        } finally {
+            long elapsed = clock.getAsLong() - start;
+            maxUpdateNs = Math.max(maxUpdateNs, elapsed);
+            if (current == Stage.TERRAIN) terrainNs += elapsed;
+            if (current == Stage.MESHES) meshNs += elapsed;
+        }
+    }
+
+    private void prepareMeshWork() {
+        var voxels = world.renderAccess();
+        var dirty = new HashMap<ChunkPos, Long>();
+        // Include an emergency foothold if spawn validation had to create one.
+        voxels.forEachDirtyChunk(dirty::put);
+        voxels.forEachAllocatedChunk(position -> {
+            Long revision = dirty.remove(position);
+            pending.add(new PendingMesh(position, revision == null ? 0L : revision));
+        });
+        // Unallocated finite slots are known empty and have no initial mesh to build.
+        dirty.forEach(voxels::acknowledgeChunk);
+    }
+
+    private boolean hasTime(long start, int attempts) {
+        return attempts == 0 || clock.getAsLong() - start < budgetNs;
+    }
+
+    public Stage stage() {
+        return stage;
+    }
+
+    /** Weighted fractions of completed units in each stage. */
+    public float progress() {
+        return switch (stage) {
+            case PREPARE, DISPOSED -> 0f;
+            case TERRAIN -> 0.05f + 0.45f * generated / columns;
+            case SPAWN -> 0.50f;
+            case GRAPHICS -> 0.53f;
+            case MESHES -> pending.isEmpty() ? 0.95f : 0.55f + 0.40f * built / pending.size();
+            case SESSION -> 0.95f;
+            case READY, TRANSFERRED -> 1f;
+        };
+    }
+
+    public long terrainNs() { return terrainNs; }
+    public long meshNs() { return meshNs; }
+    public long maxUpdateNs() { return maxUpdateNs; }
+
+    public S takeSession() {
+        if (stage != Stage.READY) {
+            throw new IllegalStateException("No completed session to transfer");
+        }
+        S result = session;
+        session = null;
+        stage = Stage.TRANSFERRED;
+        return result;
+    }
+
+    @Override
+    public void dispose() {
+        stage = Stage.DISPOSED;
+        var ownedSession = session;
+        var ownedMeshes = meshes;
+        session = null;
+        meshes = null;
+        world = null;
+        generator = null;
+        spawn = null;
+        pending.clear();
+        Throwable failure = GraphicsDisposal.release(null, ownedSession);
+        GraphicsDisposal.rethrow(GraphicsDisposal.release(failure, ownedMeshes));
+    }
+}

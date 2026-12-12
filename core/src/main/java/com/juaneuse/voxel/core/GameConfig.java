@@ -23,6 +23,9 @@ public final class GameConfig {
 	public static final long WORLD_SEED = 742019L;
 	public static final TerrainSettings TERRAIN = new TerrainSettings(WORLD_SEED, 24, 12, 0.025, 4, 0.5, 2.0);
 	public static final boolean USE_COLLISION_TEST_WORLD = false;
+	public static final int LOAD_COLUMNS_PER_FRAME = 2;
+	public static final int LOAD_MESHES_PER_FRAME = 2;
+	public static final long LOAD_BUDGET_NS = 4_000_000L;
 
 	public static final double GRAVITY = 20;
 	public static final double JUMP_VELOCITY = 7;
