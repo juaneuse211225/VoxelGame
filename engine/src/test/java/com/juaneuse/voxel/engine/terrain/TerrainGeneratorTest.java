@@ -97,7 +97,7 @@ class TerrainGeneratorTest {
         for (int y = 0; y < 4; y++) {
             generator.generateChunk(world, 1, y, 1);
         }
-        world.getDirtyChunks().forEach(world::acknowledgeChunk);
+        world.getDirtyChunks().forEach(position -> world.acknowledgeChunk(position, world.dirtyRevision(position)));
         for (int y = 0; y < 4; y++) {
             generator.generateChunk(world, 1, y, 1);
         }

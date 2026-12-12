@@ -97,7 +97,7 @@ class FiniteVoxelWorldTest {
         source.setBlockId(0, 1, 2, (byte) 255);
         source.setBlockId(1, 1, 2, (byte) 3);
         world.installChunk(source);
-        world.getDirtyChunks().forEach(world::acknowledgeChunk);
+        world.getDirtyChunks().forEach(position -> world.acknowledgeChunk(position, world.dirtyRevision(position)));
         source.setBlockId(0, 1, 2, (byte) 7);
         assertThat(world.getBlockId(16, 17, 18)).isEqualTo((byte) 255);
         assertThat(world.getBlockId(17, 17, 18)).isZero();

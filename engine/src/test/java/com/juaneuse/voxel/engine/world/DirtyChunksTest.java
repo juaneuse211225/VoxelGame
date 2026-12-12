@@ -57,7 +57,7 @@ class DirtyChunksTest {
     void ignoresOutsideWritesAndUnchangedBlocks() {
         FiniteVoxelWorld world = new FiniteVoxelWorld(16, 16, 16);
         world.setBlockId(3, 3, 3, (byte) 1);
-        world.acknowledgeChunk(ORIGIN);
+        world.acknowledgeChunk(ORIGIN, world.dirtyRevision(ORIGIN));
 
         world.setBlockId(3, 3, 3, (byte) 1);
         world.setBlockId(0, 0, 0, AIR_ID);
@@ -78,7 +78,7 @@ class DirtyChunksTest {
         assertThat(snapshot).containsExactlyInAnyOrder(ORIGIN, neighbor);
         assertThat(world.getDirtyChunks()).isEqualTo(snapshot);
 
-        world.acknowledgeChunk(ORIGIN);
+        world.acknowledgeChunk(ORIGIN, world.dirtyRevision(ORIGIN));
         assertThat(snapshot).containsExactlyInAnyOrder(ORIGIN, neighbor);
         assertThat(world.getDirtyChunks()).containsExactly(neighbor);
 
@@ -94,8 +94,28 @@ class DirtyChunksTest {
         world.installChunk(source);
         assertThat(world.getDirtyChunks()).containsExactlyInAnyOrder(
                 source.position(), new ChunkPos(2, 1, 1), new ChunkPos(1, 0, 1), new ChunkPos(1, 1, 2));
-        world.getDirtyChunks().forEach(world::acknowledgeChunk);
+        world.getDirtyChunks().forEach(position -> world.acknowledgeChunk(position, world.dirtyRevision(position)));
         world.setBlockId(31, 16, 31, (byte) 1);
         assertThat(world.getDirtyChunks()).isEmpty();
+    }
+
+    @Test
+    void rejectsStaleRevisionsWithoutChangingOrderOrClearingNeighborWork() {
+        var world = new FiniteVoxelWorld(32, 16, 16);
+        var neighbor = new ChunkPos(1, 0, 0);
+        world.setBlockId(15, 1, 1, (byte) 1);
+        long first = world.dirtyRevision(ORIGIN);
+        long firstNeighbor = world.dirtyRevision(neighbor);
+        world.setBlockId(15, 1, 1, (byte) 1);
+        assertThat(world.dirtyRevision(ORIGIN)).isEqualTo(first);
+        world.setBlockId(15, 1, 1, (byte) 255);
+        assertThat(world.acknowledgeChunk(ORIGIN, first)).isFalse();
+        assertThat(world.acknowledgeChunk(neighbor, firstNeighbor)).isFalse();
+        var order = new java.util.ArrayList<ChunkPos>();
+        world.forEachDirtyChunk((p, revision) -> order.add(p));
+        assertThat(order).containsExactly(ORIGIN, neighbor);
+        assertThat(world.acknowledgeChunk(ORIGIN, world.dirtyRevision(ORIGIN))).isTrue();
+        assertThat(world.dirtyRevision(ORIGIN)).isZero();
+        assertThat(world.getDirtyChunks()).containsExactly(neighbor);
     }
 }

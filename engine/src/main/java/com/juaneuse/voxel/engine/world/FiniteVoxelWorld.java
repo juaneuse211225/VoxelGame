@@ -3,14 +3,15 @@ package com.juaneuse.voxel.engine.world;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.ObjLongConsumer;
 
 import static com.juaneuse.voxel.engine.world.ChunkCoordinates.SIZE;
 import static com.juaneuse.voxel.engine.world.ChunkCoordinates.chunk;
 import static com.juaneuse.voxel.engine.world.ChunkCoordinates.local;
 
-/** A fixed-size grid of block IDs, with coordinates starting at zero. */
-public final class FiniteVoxelWorld implements VoxelAccess {
+/** A fixed-size grid of block IDs, with coordinates starting at zero. Use only on the world thread. */
+public final class FiniteVoxelWorld implements VoxelWorld, ChunkedVoxelAccess {
     public static final byte AIR_ID = VoxelAccess.AIR_ID;
     /** Compatibility alias. Use ChunkCoordinates.SIZE in new code. */
     public static final int CHUNK_SIZE = SIZE;
@@ -61,11 +62,22 @@ public final class FiniteVoxelWorld implements VoxelAccess {
         return chunksZ;
     }
 
+    @Override
+    public void forEachAllocatedChunk(Consumer<ChunkPos> visitor) {
+        for (Chunk data : chunks) {
+            if (data != null) {
+                visitor.accept(data.position());
+            }
+        }
+    }
+
+    @Override
     public int getChunkCapacity() {
         return chunks.length;
     }
 
     /** Number of instantiated chunk objects, including previously edited empty chunks. */
+    @Override
     public int getAllocatedChunkCount() {
         return allocatedChunks;
     }
@@ -93,11 +105,13 @@ public final class FiniteVoxelWorld implements VoxelAccess {
         return dirtyChunks.isEmpty() ? Set.of() : Set.copyOf(dirtyChunks.keySet());
     }
 
+    @Override
     public int getDirtyChunkCount() {
         return dirtyChunks.size();
     }
 
     /** Visits pending chunks in first-dirtied order. The visitor must not mutate the world. */
+    @Override
     public void forEachDirtyChunk(ObjLongConsumer<ChunkPos> visitor) {
         for (var entry : dirtyChunks.entrySet()) {
             visitor.accept(entry.getKey(), entry.getValue());
@@ -108,9 +122,14 @@ public final class FiniteVoxelWorld implements VoxelAccess {
         dirtyChunks.put(position, ++dirtyRevision);
     }
 
-    /** Acknowledge a successful rebuild on the world thread, before the next edit. */
-    public void acknowledgeChunk(ChunkPos position) {
-        dirtyChunks.remove(position);
+    @Override
+    public long dirtyRevision(ChunkPos position) {
+        return dirtyChunks.getOrDefault(position, 0L);
+    }
+
+    @Override
+    public boolean acknowledgeChunk(ChunkPos position, long expectedRevision) {
+        return dirtyChunks.remove(position, expectedRevision);
     }
 
     /** Returns air for coordinates outside the world. */
@@ -133,6 +152,7 @@ public final class FiniteVoxelWorld implements VoxelAccess {
     }
 
     /** Ignores writes outside the world. */
+    @Override
     public void setBlockId(int x, int y, int z, byte blockId) {
         if (!isInside(x, y, z)) {
             return;

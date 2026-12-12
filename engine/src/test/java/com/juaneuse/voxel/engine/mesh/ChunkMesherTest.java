@@ -140,8 +140,8 @@ class ChunkMesherTest {
         var left = new ChunkPos(0, 0, 0);
         var right = new ChunkPos(1, 0, 0);
         MeshData before = ChunkMesher.build(world, 0, 0, 0);
-        world.acknowledgeChunk(left);
-        world.acknowledgeChunk(right);
+        world.acknowledgeChunk(left, world.dirtyRevision(left));
+        world.acknowledgeChunk(right, world.dirtyRevision(right));
         world.setBlockId(15, 1, 1, BlockDefinition.STONE.id());
 
         assertThat(world.getDirtyChunks()).containsExactlyInAnyOrder(left, right);

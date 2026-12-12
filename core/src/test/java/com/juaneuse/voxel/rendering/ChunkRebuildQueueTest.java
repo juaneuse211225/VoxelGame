@@ -132,6 +132,35 @@ class ChunkRebuildQueueTest {
         assertThat(world.getDirtyChunks()).containsExactly(pos(0));
     }
 
+    @Test
+    void keepsANewerEditMadeDuringRebuildAndProcessesItNextFrame() {
+        dirty(0);
+        var queue = queue(1, 100, p -> {
+            built.add(p);
+            world.setBlockId(1, 1, 1, (byte) 2);
+        });
+        runFrame(queue);
+        assertThat(queue.successes()).isEqualTo(1);
+        assertThat(world.getDirtyChunks()).containsExactly(pos(0));
+        runFrame(queue);
+        assertThat(built).containsExactly(pos(0), pos(0));
+        assertThat(world.getDirtyChunks()).isEmpty();
+    }
+
+    @Test
+    void forgetsRetryStateWhenPendingWorkIsAcknowledgedElsewhere() {
+        dirty(0);
+        var queue = queue(1, 100, p -> { throw new IllegalStateException("test failure"); });
+        runFrame(queue);
+        assertThat(world.acknowledgeChunk(pos(0), world.dirtyRevision(pos(0)))).isTrue();
+        runFrame(queue);
+        assertThat(queue.attempts()).isZero();
+        world.setBlockId(1, 1, 1, (byte) 2);
+        runFrame(queue);
+        assertThat(queue.failures()).isEqualTo(1);
+        assertThat(logged).containsExactly(pos(0), pos(0));
+    }
+
     private static void runFrame(ChunkRebuildQueue queue) {
         queue.runFrame(0, 0, 0, p -> false);
     }

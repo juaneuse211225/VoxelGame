@@ -1,7 +1,7 @@
 package com.juaneuse.voxel.rendering;
 
 import com.juaneuse.voxel.engine.world.ChunkCoordinates;
-import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
+import com.juaneuse.voxel.engine.world.ChunkedVoxelAccess;
 
 /** Renderer-owned counters for one frame, plus an interval sample of JVM heap usage. */
 public final class RenderStatistics {
@@ -39,7 +39,7 @@ public final class RenderStatistics {
         submittedTriangles = 0;
     }
 
-    void recordWorld(FiniteVoxelWorld world, int meshCount, ChunkRebuildQueue rebuilds) {
+    void recordWorld(ChunkedVoxelAccess world, int meshCount, ChunkRebuildQueue rebuilds) {
         totalSlots = world.getChunkCapacity();
         allocatedChunks = world.getAllocatedChunkCount();
         activeMeshes = meshCount;

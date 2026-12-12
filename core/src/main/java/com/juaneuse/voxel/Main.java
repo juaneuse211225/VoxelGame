@@ -43,7 +43,7 @@ public class Main extends ApplicationAdapter {
         playerController = new PlayerController(player, world);
         cameraController = new CameraController(player);
 
-        worldRenderer = new WorldRenderer(world);
+        worldRenderer = new WorldRenderer(world.renderAccess());
         ApplicationType platform = Gdx.app.getType();
         if (platform == ApplicationType.Desktop || platform == ApplicationType.Android) {
             blockInteraction = new BlockInteractionController(world);

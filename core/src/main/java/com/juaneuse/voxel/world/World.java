@@ -5,6 +5,7 @@ import com.juaneuse.voxel.core.GameConfig;
 import com.juaneuse.voxel.engine.block.BlockDefinition;
 import com.juaneuse.voxel.engine.physics.Aabb;
 import com.juaneuse.voxel.engine.terrain.TerrainGenerator;
+import com.juaneuse.voxel.engine.world.ChunkedVoxelAccess;
 import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
 
 public class World {
@@ -107,6 +108,10 @@ public class World {
 	}
 
 	public FiniteVoxelWorld getVoxelWorld() {
+		return blocks;
+	}
+
+	public ChunkedVoxelAccess renderAccess() {
 		return blocks;
 	}
 

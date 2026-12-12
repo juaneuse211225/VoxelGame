@@ -9,7 +9,7 @@ import java.util.function.ObjLongConsumer;
 import java.util.function.Predicate;
 
 import com.juaneuse.voxel.engine.world.ChunkPos;
-import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
+import com.juaneuse.voxel.engine.world.DirtyChunkAccess;
 
 import static com.juaneuse.voxel.engine.world.ChunkCoordinates.SIZE;
 import static com.juaneuse.voxel.engine.world.ChunkCoordinates.global;
@@ -20,7 +20,7 @@ final class ChunkRebuildQueue {
     private static final int MAX_RETRY_FRAMES = 120;
     private static final int OLDEST_INTERVAL = 4;
 
-    private final FiniteVoxelWorld world;
+    private final DirtyChunkAccess world;
     private final int maxAttempts;
     private final long budgetNs;
     private final LongSupplier clock;
@@ -43,7 +43,7 @@ final class ChunkRebuildQueue {
     private record Retry(long revision, long nextFrame, int delay) {
     }
 
-    ChunkRebuildQueue(FiniteVoxelWorld world, int maxAttempts, long budgetNs, LongSupplier clock,
+    ChunkRebuildQueue(DirtyChunkAccess world, int maxAttempts, long budgetNs, LongSupplier clock,
                       Consumer<ChunkPos> rebuild, BiConsumer<ChunkPos, Throwable> reportFailure) {
         if (maxAttempts < 1 || budgetNs < 1) {
             throw new IllegalArgumentException("Mesh rebuild limits must be positive");
@@ -61,6 +61,9 @@ final class ChunkRebuildQueue {
         attempts = 0;
         successes = 0;
         elapsedNs = 0;
+        if (!retries.isEmpty()) {
+            retries.keySet().removeIf(position -> world.dirtyRevision(position) == 0);
+        }
         if (world.getDirtyChunkCount() == 0) {
             return;
         }
@@ -83,7 +86,7 @@ final class ChunkRebuildQueue {
             attemptsSinceOldest = preferOldest() ? 0 : attemptsSinceOldest + 1;
             try {
                 rebuild.accept(selected);
-                world.acknowledgeChunk(selected);
+                world.acknowledgeChunk(selected, selectedRevision);
                 retries.remove(selected);
                 successes++;
             } catch (RuntimeException | OutOfMemoryError failure) {
