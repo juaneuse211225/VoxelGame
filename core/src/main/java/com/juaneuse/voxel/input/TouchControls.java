@@ -25,6 +25,7 @@ public final class TouchControls extends InputAdapter {
     private final Vector2 movement = new Vector2();
     private final ArrayDeque<BlockDefinition> edits = new ArrayDeque<>();
     private boolean jumpQueued;
+    private boolean pauseQueued;
     private int selected;
     private int stickPointer = -1;
     private int lookPointer = -1;
@@ -63,10 +64,20 @@ public final class TouchControls extends InputAdapter {
         return jump;
     }
 
+    public boolean consumePause() {
+        boolean pause = pauseQueued;
+        pauseQueued = false;
+        return pause;
+    }
+
     @Override
     public boolean touchDown(int screenX, int screenY, int pointer, int button) {
         float x = screenX / scale;
         float y = (screenHeight - screenY) / scale;
+        if (inside(x, y, actionX(false), height - MARGIN - BUTTON_SIZE)) {
+            pauseQueued = true;
+            return true;
+        }
         for (int i = 0; i < BLOCKS.length; i++) {
             if (inside(x, y, selectorX(i), height - MARGIN - BUTTON_SIZE)) {
                 selected = i;
@@ -140,6 +151,7 @@ public final class TouchControls extends InputAdapter {
         movement.setZero();
         edits.clear();
         jumpQueued = false;
+        pauseQueued = false;
     }
 
     /** Draw inside the HUD's filled shape pass. Its projection uses screen pixels. */
@@ -159,6 +171,12 @@ public final class TouchControls extends InputAdapter {
         drawAction(shapes, actionX(true), false);
         drawAction(shapes, actionX(false), true);
         drawJump(shapes);
+        float x = actionX(false), y = height - MARGIN - BUTTON_SIZE;
+        shapes.setColor(0.12f, 0.16f, 0.20f, 1f);
+        rect(shapes, x, y, BUTTON_SIZE, BUTTON_SIZE);
+        shapes.setColor(Color.WHITE);
+        rect(shapes, x + 18, y + 15, 6, 24);
+        rect(shapes, x + 30, y + 15, 6, 24);
     }
 
     private void moveStick(float x, float y) {

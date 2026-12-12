@@ -18,8 +18,10 @@ import com.juaneuse.voxel.rendering.DebugOverlay;
 import com.juaneuse.voxel.rendering.GraphicsDisposal;
 import com.juaneuse.voxel.rendering.WorldRenderer;
 import com.juaneuse.voxel.world.World;
+import com.juaneuse.voxel.world.WorldSettings;
 
 final class GameScreen extends ScreenAdapter {
+    private final Main game;
     private final boolean android;
     private WorldRenderer worldRenderer;
     private Player player;
@@ -28,13 +30,18 @@ final class GameScreen extends ScreenAdapter {
     private BlockInteractionController interaction;
     private TouchControls touch;
     private ShapeRenderer crosshair;
+    private PauseMenu pauseMenu;
     private DebugOverlay overlay;
     private boolean overlayEnabled;
+    private boolean paused;
+    private boolean resumeRequested;
     private boolean skipInput;
+    private boolean leaving;
     private boolean disposed;
 
     /** The caller transfers the renderer only after this constructor returns successfully. */
-    GameScreen(World world, WorldRenderer renderer, Vector3 spawn) {
+    GameScreen(Main game, WorldSettings settings, World world, WorldRenderer renderer, Vector3 spawn) {
+        this.game = game;
         android = Main.isAndroid();
         player = new Player(spawn.x, spawn.y, spawn.z);
         controller = new PlayerController(player, world);
@@ -46,6 +53,7 @@ final class GameScreen extends ScreenAdapter {
                 touch = new TouchControls(camera, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                 setOverlayEnabled(GameConfig.ANDROID_DEBUG_OVERLAY);
             }
+            pauseMenu = new PauseMenu(game.ui(), settings.name(), () -> resumeRequested = true, this::leave);
             worldRenderer = renderer;
         } catch (RuntimeException | Error failure) {
             GraphicsDisposal.release(failure, this::dispose);
@@ -60,25 +68,39 @@ final class GameScreen extends ScreenAdapter {
 
     @Override
     public void resume() {
-        if (disposed) return;
-        skipInput = true;
-        if (android) Gdx.input.setInputProcessor(touch);
-        else Gdx.input.setCursorCatched(true);
+        if (disposed || leaving) return;
+        if (paused) {
+            pauseMenu.activate();
+        } else {
+            skipInput = true;
+            if (android) Gdx.input.setInputProcessor(touch);
+            else Gdx.input.setCursorCatched(true);
+        }
     }
 
     @Override
     public void render(float delta) {
-        if (!android && Main.backPressed()) {
-            Gdx.input.setCursorCatched(!Gdx.input.isCursorCatched());
-            skipInput = true;
+        if (!leaving) {
+            if (Main.backPressed()) {
+                if (!paused) openPause();
+                else if (!pauseMenu.dismissConfirmation()) resumeRequested = true;
+            } else if (!paused && touch != null && touch.consumePause()) {
+                openPause();
+            }
+            if (resumeRequested) closePause();
+            if (!paused && !skipInput) updateGameplay(delta);
+            skipInput = false;
         }
-        if (!skipInput && (android || Gdx.input.isCursorCatched())) updateGameplay(delta);
-        skipInput = false;
 
+        // Stage drawing uses its own viewport. Restore the full backbuffer for the 3D pass.
         Gdx.gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
-        worldRenderer.render(camera.getCamera(), player.x(), player.y(), player.z(), delta);
-        if (android || Gdx.input.isCursorCatched()) renderCrosshair();
-        if (overlayEnabled) overlay.render(worldRenderer.statistics());
+        worldRenderer.render(camera.getCamera(), player.x(), player.y(), player.z(), delta, !paused && !leaving);
+        if (paused) {
+            pauseMenu.render(delta);
+        } else {
+            renderCrosshair();
+            if (overlayEnabled) overlay.render(worldRenderer.statistics());
+        }
     }
 
     private void updateGameplay(float delta) {
@@ -98,8 +120,25 @@ final class GameScreen extends ScreenAdapter {
         }
     }
 
+    private void openPause() {
+        paused = true;
+        stopGameplayInput();
+        pauseMenu.activate();
+    }
+
+    private void closePause() {
+        resumeRequested = false;
+        paused = false;
+        pauseMenu.deactivate();
+        resume();
+    }
+
+    private void leave() {
+        leaving = game.requestScreen(() -> new MainMenuScreen(game));
+    }
+
     private void stopGameplayInput() {
-        controller.clearPendingJump();
+        controller.resetInput();
         if (touch != null) {
             touch.reset();
             if (Gdx.input.getInputProcessor() == touch) Gdx.input.setInputProcessor(null);
@@ -111,6 +150,8 @@ final class GameScreen extends ScreenAdapter {
     public void pause() {
         if (disposed) return;
         stopGameplayInput();
+        pauseMenu.deactivate();
+        resumeRequested = false;
     }
 
     @Override
@@ -143,6 +184,7 @@ final class GameScreen extends ScreenAdapter {
         camera.resize(width, height);
         crosshair.getProjectionMatrix().setToOrtho2D(0, 0, Math.max(1, width), Math.max(1, height));
         crosshair.updateMatrices();
+        pauseMenu.resize(width, height);
         if (touch != null) touch.resize(width, height);
         if (overlay != null) overlay.resize(width, height);
     }
@@ -152,6 +194,7 @@ final class GameScreen extends ScreenAdapter {
         if (disposed) return;
         disposed = true;
         Throwable failure = GraphicsDisposal.release(null, this::stopGameplayInput);
+        failure = GraphicsDisposal.release(failure, pauseMenu);
         failure = GraphicsDisposal.release(failure, crosshair);
         failure = GraphicsDisposal.release(failure, overlay);
         var renderer = worldRenderer;
@@ -161,6 +204,7 @@ final class GameScreen extends ScreenAdapter {
         camera = null;
         interaction = null;
         touch = null;
+        pauseMenu = null;
         crosshair = null;
         overlay = null;
         GraphicsDisposal.rethrow(GraphicsDisposal.release(failure, renderer));

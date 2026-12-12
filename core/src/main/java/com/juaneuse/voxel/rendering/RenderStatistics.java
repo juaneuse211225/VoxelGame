@@ -44,10 +44,10 @@ public final class RenderStatistics {
         allocatedChunks = world.getAllocatedChunkCount();
         activeMeshes = meshCount;
         pendingChunks = world.getDirtyChunkCount();
-        rebuildAttempts = rebuilds.attempts();
-        rebuiltChunks = rebuilds.successes();
-        rebuildFailures = rebuilds.failures();
-        rebuildNs = rebuilds.elapsedNs();
+        rebuildAttempts = rebuilds == null ? 0 : rebuilds.attempts();
+        rebuiltChunks = rebuilds == null ? 0 : rebuilds.successes();
+        rebuildFailures = rebuilds == null ? 0 : rebuilds.failures();
+        rebuildNs = rebuilds == null ? 0 : rebuilds.elapsedNs();
     }
 
     void submit(int vertices, int triangles) {

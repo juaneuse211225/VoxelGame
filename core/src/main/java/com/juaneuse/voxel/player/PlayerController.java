@@ -48,6 +48,12 @@ public final class PlayerController {
         jumpPending = false;
     }
 
+    /** The screen calls this when it relinquishes gameplay input. */
+    public void resetInput() {
+        clearPendingJump();
+        accumulator = 0;
+    }
+
     private void respawn() {
         var spawn = world.findSpawn();
         player.reset(spawn.x, spawn.y, spawn.z);

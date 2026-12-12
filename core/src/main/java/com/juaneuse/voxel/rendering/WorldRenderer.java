@@ -108,11 +108,14 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
     }
 
     /** The caller supplies a camera whose matrices and frustum have been updated. */
-    public void render(PerspectiveCamera camera, double playerX, double playerY, double playerZ, float frameSeconds) {
+    public void render(PerspectiveCamera camera, double playerX, double playerY, double playerZ, float frameSeconds,
+                       boolean advanceRebuilds) {
         statistics.beginFrame(frameSeconds, Gdx.graphics.getFramesPerSecond(), playerX, playerY, playerZ);
         priorityFrustum = camera.frustum;
-        rebuilds.runFrame(playerX, playerY, playerZ, visibleForPriority);
-        statistics.recordWorld(voxels, chunks.size(), rebuilds);
+        if (advanceRebuilds) {
+            rebuilds.runFrame(playerX, playerY, playerZ, visibleForPriority);
+        }
+        statistics.recordWorld(voxels, chunks.size(), advanceRebuilds ? rebuilds : null);
         statistics.sampleHeap(System.nanoTime());
         Gdx.gl.glClearColor(0.53f, 0.75f, 0.92f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);

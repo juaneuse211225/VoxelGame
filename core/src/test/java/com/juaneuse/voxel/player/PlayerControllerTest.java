@@ -135,6 +135,21 @@ class PlayerControllerTest {
     }
 
     @Test
+    void resettingInputAtPauseDropsQueuedJumpAndPartialStep() {
+        var player = new Player(2.5, 1, 2.5);
+        var control = new PlayerController(player, world);
+        control.update(STEP, 0, 0, 0, false);
+        control.update(STEP / 2, 0, 0, 0, true);
+        control.resetInput();
+        control.update(STEP / 2, 0, 1, 0, false);
+        assertThat(player.x()).isEqualTo(2.5);
+        control.update(STEP / 2, 0, 1, 0, false);
+        assertThat(player.x()).isGreaterThan(2.5);
+        assertThat(player.y()).isEqualTo(1);
+        assertThat(player.isGrounded()).isTrue();
+    }
+
+    @Test
     void pauseClearsAnEdgeBufferedBeforeAnySimulationStep() {
         var player = new Player(2.5, 1, 2.5);
         var control = new PlayerController(player, world);
