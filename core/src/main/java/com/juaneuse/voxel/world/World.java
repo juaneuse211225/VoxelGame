@@ -16,7 +16,11 @@ public class World {
 	private final int spawnColumnZ;
 
 	public World() {
-		if (GameConfig.USE_COLLISION_TEST_WORLD) {
+		this(GameConfig.USE_COLLISION_TEST_WORLD);
+	}
+
+	public World(boolean collisionTestWorld) {
+		if (collisionTestWorld) {
 			blocks = new FiniteVoxelWorld(32, 16, 32);
 			spawnColumnX = 14;
 			spawnColumnZ = 19;

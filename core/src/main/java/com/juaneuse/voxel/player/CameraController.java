@@ -21,8 +21,8 @@ public class CameraController {
 
         camera = new PerspectiveCamera(
             GameConfig.FIELD_OF_VIEW,
-            Gdx.graphics.getWidth(),
-            Gdx.graphics.getHeight()
+            Math.max(1, Gdx.graphics.getWidth()),
+            Math.max(1, Gdx.graphics.getHeight())
         );
 
         camera.near = GameConfig.NEAR_PLANE;
@@ -91,8 +91,8 @@ public class CameraController {
 
     public void resize(int width, int height) {
 
-        camera.viewportWidth = width;
-        camera.viewportHeight = height;
+        camera.viewportWidth = Math.max(1, width);
+        camera.viewportHeight = Math.max(1, height);
 
         camera.update();
     }

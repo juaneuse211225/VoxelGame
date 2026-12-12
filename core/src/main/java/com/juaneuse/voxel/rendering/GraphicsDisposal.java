@@ -3,11 +3,11 @@ package com.juaneuse.voxel.rendering;
 import com.badlogic.gdx.utils.Disposable;
 
 /** Release all owned resources and retain the first failure for reporting. */
-final class GraphicsDisposal {
+public final class GraphicsDisposal {
     private GraphicsDisposal() {
     }
 
-    static Throwable release(Throwable first, Disposable resource) {
+    public static Throwable release(Throwable first, Disposable resource) {
         if (resource == null) {
             return first;
         }
@@ -24,7 +24,7 @@ final class GraphicsDisposal {
         return first;
     }
 
-    static void rethrow(Throwable failure) {
+    public static void rethrow(Throwable failure) {
         if (failure instanceof RuntimeException exception) {
             throw exception;
         }

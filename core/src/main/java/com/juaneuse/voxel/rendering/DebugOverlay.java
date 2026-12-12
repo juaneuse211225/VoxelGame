@@ -78,9 +78,11 @@ public final class DebugOverlay implements Disposable {
             try {
                 shadow.draw(batch);
                 text.draw(batch);
-            } finally {
-                batch.end();
+            } catch (RuntimeException | Error failure) {
+                GraphicsDisposal.release(failure, batch::end);
+                throw failure;
             }
+            batch.end();
         } finally {
             if (depthTest) {
                 Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);

@@ -1,5 +1,7 @@
 package com.juaneuse.voxel.rendering;
 
+import java.util.function.IntSupplier;
+
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
@@ -37,14 +39,24 @@ final class ChunkMesh implements Disposable {
         renderable.environment = lighting;
         renderable.worldTransform.setToTranslation(global(position.x(), 0), global(position.y(), 0), global(position.z(), 0));
 
-        mesh = upload(data, atlas.mapVertices(data));
-        renderable.meshPart.set("chunk", mesh, 0, data.indices().length, GL20.GL_TRIANGLES);
+        Mesh uploaded = upload(data, atlas.mapVertices(data));
+        try {
+            renderable.meshPart.set("chunk", uploaded, 0, data.indices().length, GL20.GL_TRIANGLES);
+            mesh = uploaded;
+        } catch (RuntimeException | Error failure) {
+            GraphicsDisposal.release(failure, uploaded);
+            throw failure;
+        }
     }
 
     private static Mesh upload(MeshData data, float[] mappedVertices) {
         VertexBufferObjectSubData vertices = null;
         IndexBufferObjectSubData indices = null;
         try {
+            int previousError = drainErrors(Gdx.gl::glGetError);
+            if (previousError != GL20.GL_NO_ERROR) {
+                Gdx.app.debug("ChunkMesh", "Ignoring OpenGL error from before mesh upload: " + previousError);
+            }
             vertices = new VertexBufferObjectSubData(true, data.vertexCount(),
                     VertexAttribute.Position(), VertexAttribute.Normal(), VertexAttribute.TexCoords(0));
             indices = new IndexBufferObjectSubData(true, data.indices().length);
@@ -61,7 +73,7 @@ final class ChunkMesh implements Disposable {
                 }
             }
 
-            int error = Gdx.gl.glGetError();
+            int error = drainErrors(Gdx.gl::glGetError);
             if (error != GL20.GL_NO_ERROR) {
                 throw new IllegalStateException("OpenGL mesh upload failed with error " + error);
             }
@@ -70,6 +82,21 @@ final class ChunkMesh implements Disposable {
             GraphicsDisposal.release(GraphicsDisposal.release(failure, indices), vertices);
             throw failure;
         }
+    }
+
+    // Consume the error state at each boundary. The cap protects against a broken GL context.
+    static int drainErrors(IntSupplier errors) {
+        int first = GL20.GL_NO_ERROR;
+        for (int i = 0; i < 32; i++) {
+            int error = errors.getAsInt();
+            if (error == GL20.GL_NO_ERROR) {
+                break;
+            }
+            if (first == GL20.GL_NO_ERROR) {
+                first = error;
+            }
+        }
+        return first;
     }
 
     /** Transfers the validated buffers to a managed LibGDX mesh. */

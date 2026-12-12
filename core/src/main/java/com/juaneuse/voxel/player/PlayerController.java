@@ -43,6 +43,11 @@ public final class PlayerController {
         }
     }
 
+    /** Discards a queued input event when Android pauses before the next simulation step. */
+    public void clearPendingJump() {
+        jumpPending = false;
+    }
+
     private void respawn() {
         var spawn = world.findSpawn();
         player.reset(spawn.x, spawn.y, spawn.z);

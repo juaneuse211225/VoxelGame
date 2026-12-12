@@ -77,6 +77,7 @@ public class WorldRenderer implements Disposable {
             try {
                 previous = chunks.put(position, replacement);
             } catch (RuntimeException | Error failure) {
+                chunks.remove(position, replacement);
                 GraphicsDisposal.release(failure, replacement);
                 throw failure;
             }
@@ -128,9 +129,11 @@ public class WorldRenderer implements Disposable {
                     statistics.culledMeshes++;
                 }
             }
-        } finally {
-            modelBatch.end();
+        } catch (RuntimeException | Error failure) {
+            GraphicsDisposal.release(failure, modelBatch::end);
+            throw failure;
         }
+        modelBatch.end();
     }
 
     @Override
