@@ -1,8 +1,26 @@
-# VoxelGame
+# Stratawild
 
-A [libGDX](https://libgdx.com/) project generated with [gdx-liftoff](https://github.com/libgdx/gdx-liftoff).
+*A world that lives*
 
-This project was generated with a template including simple application launchers and an empty `ApplicationListener` implementation.
+Stratawild is the provisional commercial name of the voxel sandbox in the `VoxelGame` repository. Trademark clearance is pending. This pre-alpha runs on desktop and Android with Java 21 and LibGDX 1.14.2.
+
+## Starting a session
+
+Choose **Jugar** in the main menu. **Créditos** opens the credits and **Salir** exits on desktop. Android uses system Back to leave the main menu. The menu does not create a playable world.
+
+In **Crear mundo**, enter a nonempty name of up to 40 characters. Leading and trailing whitespace is removed. The seed accepts signed 64-bit integers, including zero and both extremes. The form starts at `742019` to reproduce the reference world. Clear the field to draw a random long at creation, or use **Aleatoria** to fill it before starting. The resolved seed stays with the session and appears in loading and the F3 overlay. The terrain selector switches between the procedural world and the collision test layout.
+
+Loading shows work completed. Storage preparation accounts for 5%, completed terrain columns for 45%, spawn validation and graphics setup for 5%, completed initial meshes for 40%, and gameplay initialization for the last 5%. The first loading frame is drawn before initialization. The procedural world has 64 column tasks. The test terrain generates its small layout in one task. Initial mesh work comes from allocated chunks, and each successful upload acknowledges its own dirty revision.
+
+`LOAD_COLUMNS_PER_FRAME`, `LOAD_MESHES_PER_FRAME` and `LOAD_BUDGET_NS` in [GameConfig.java](core/src/main/java/com/juaneuse/voxel/core/GameConfig.java) control the loading limits. A frame works on one stage, with up to two columns or two meshes and a cooperative four-millisecond deadline. One operation can take longer than the deadline. **Cancelar** discards the partially built session and returns to the form. Recoverable errors also preserve the form and show an error message.
+
+## Application lifecycle
+
+`Main` uses LibGDX `Game`. The menu, creation, loading and gameplay screens request transitions that apply at the next safe frame boundary. The application owns the shared Scene2D skin, and each menu owns its Stage. Loading owns the terrain renderer until gameplay initialization succeeds. The completed gameplay screen owns the player, controls, renderer, crosshair, debug overlay and pause Stage. The terrain renderer owns the atlas, batch and chunk meshes. Returning to the main menu releases those session resources.
+
+**Escape** on desktop or **Ⅱ** / system Back on Android opens **Pausa**. **Continuar** or another Back/Escape resumes the same session. While paused, the current world remains visible and physics, block input and pending mesh rebuilds wait. Resuming clears queued input and discards paused frame time. The active menu Stage receives input exclusively. Android gameplay uses its multitouch processor exclusively.
+
+**Volver al menú principal** asks for confirmation because modifications will be lost. Worlds are temporary. Each creation starts with independent terrain and player data.
 
 ## Modules
 
@@ -18,7 +36,7 @@ This project was generated with a template including simple application launcher
 - **Left click** breaks the first block under the crosshair within 6 world units.
 - **1**, **2** and **3** select grass, dirt and stone. Grass is selected at startup.
 - **Right click** places the selected block against the targeted face if the adjacent cell is empty, inside the world and clear of your whole body. A block may touch your side or feet.
-- **Escape** releases or recaptures the cursor. Block edits and the crosshair are active while the cursor is captured.
+- **Escape** opens or closes the pause menu. The desktop cursor is captured during gameplay.
 
 The player is 0.6 units wide and 1.8 tall, with eyes 1.62 units above the feet. Physics runs at 60 steps per second, with up to eight catch-up steps per frame. Gravity is 20 units/s² and the initial jump speed is 7 units/s. Collision reads the edited voxel data immediately. Below Y = −8 the game rechecks the edited terrain and respawns the player on a surface with room for the entire body.
 
@@ -31,9 +49,9 @@ The player is 0.6 units wide and 1.8 tall, with eyes 1.62 units above the feet. 
 
 ## World generation
 
-Desktop and Android start in a finite 128 × 64 × 128 world built from 16 × 16 × 16 chunks. Each chunk samples seeded 2D noise at global X and Z. The surface is grass, with up to three dirt blocks underneath and stone below that.
+The default procedural session uses a finite 128 × 64 × 128 world built from 16 × 16 × 16 chunks. Each chunk samples seeded 2D noise at global X and Z. The surface is grass, with up to three dirt blocks underneath and stone below that.
 
-Edit `WORLD_SEED` in [GameConfig.java](core/src/main/java/com/juaneuse/voxel/core/GameConfig.java) and rebuild to play another terrain. The default long seed is `742019L`. The `TERRAIN` settings use a base height of 24, amplitude 12, frequency 0.025, four octaves, persistence 0.5 and lacunarity 2.0. Generation and meshing happen synchronously at startup.
+The default terrain parameters use a base height of 24, amplitude 12, frequency 0.025, four octaves, persistence 0.5 and lacunarity 2.0. `WorldSettings` passes the session seed through the engine's `TerrainSettings`.
 
 `ChunkCoordinates` converts global coordinates into chunk indices and local cells on all three axes. For example, global −1 belongs to chunk −1 at local 15. Invalid local coordinates and integer overflow throw. A `Chunk` owns its position and allocates a 4,096-byte voxel array only while it contains solid data.
 
@@ -41,14 +59,18 @@ Edit `WORLD_SEED` in [GameConfig.java](core/src/main/java/com/juaneuse/voxel/cor
 
 Meshing, raycasting and collision read through `VoxelAccess`. A world may provide a smaller bounds envelope to clip queries. Inside it, unavailable voxels hide neighboring mesh faces, stop rays and block collision sweeps. Beyond the envelope there is air. The playable world still uses a finite grid starting at zero. Infinite storage, streaming and asynchronous generation remain future work.
 
-Set `USE_COLLISION_TEST_WORLD` to `true` and rebuild to use the original 32 × 16 × 32 development layout with its flat floor, L-shaped wall and elevated platform. Near X = 20, Z = 7, jump up the steps or jump underneath the platform to test the low ceiling.
+`VoxelWorld` adds block edits. `ChunkedVoxelAccess` supplies the renderer with allocated chunk positions, counts and `DirtyChunkAccess`. Rebuilds acknowledge the revision they built, so an older acknowledgment leaves newer edits pending. Reads, edits, scheduling and acknowledgment share the world thread. Revision checks provide ordering guarantees on that thread.
+
+An unallocated slot in the finite world is known air. If availability changes in another implementation, invalidate the changed chunk and its face neighbors where sampled boundaries change. Bodies already overlapping unavailable space can move out under the same rules as embedded bodies. Placement beyond the signed integer grid is ignored. Float-based camera coordinates and mesh transforms lose sub-block precision at large distances and can merge adjacent voxel positions near ±2²⁴. The current finite worlds are well within that range.
+
+Select **Terreno: prueba de colisiones** to use the original 32 × 16 × 32 development layout with its flat floor, L-shaped wall and elevated platform. Near X = 20, Z = 7, jump up the steps or jump underneath the platform to test the low ceiling.
 
 ## Rendering diagnostics
 
 Desktop **F3** toggles a debug overlay. It starts hidden. Set `ANDROID_DEBUG_OVERLAY` in [GameConfig.java](core/src/main/java/com/juaneuse/voxel/core/GameConfig.java) and rebuild to show it on Android.
 
 - `CHUNK_FRUSTUM_CULLING` controls whether the renderer skips meshes outside the camera frustum. It uses a cached world-space box per mesh and keeps intersecting chunks. Voxel data, simulation and GPU meshes remain resident when culled.
-- Startup generation and meshing are synchronous. During play, `MAX_MESH_REBUILDS_PER_FRAME` and `MESH_REBUILD_BUDGET_NS` default to two attempts and four milliseconds. A rebuild already in progress can exceed the budget. The frame stops starting work after the budget is spent.
+- Loading generates terrain and uploads meshes incrementally on the render thread. During play, `MAX_MESH_REBUILDS_PER_FRAME` and `MESH_REBUILD_BUDGET_NS` default to two attempts and four milliseconds. A rebuild already in progress can exceed the budget. The frame stops starting work after the budget is spent.
 - Rebuilds prefer nearby chunks by squared distance to their centers, and prefer visible chunks within the same distance band. Equal distances use chunk coordinates. Every fourth attempt takes the oldest eligible entry. The world owns pending entries and repeated edits update the same entry. Failures retain the old mesh and retry after 15, 30, 60 and then 120 frames at most between attempts. A fresh edit makes the entry eligible immediately.
 
 **Frame** is the backend's frame interval and **FPS** its sampled frame rate. **Chunk slots** is finite world capacity, **Allocated** counts instantiated voxel chunk objects including cleared ones, and **Meshes** counts nonempty GPU meshes. **Submitted** and **Culled** partition those meshes for the current view. Submitted vertices and triangles describe submitted geometry, without measuring GPU processing. **Dirty** counts pending chunks after the frame's work, including retries. **Attempts**, **Done**, **Failed** and **Rebuild** cover the current frame. Rebuild time includes selection, construction, upload and cleanup. Java heap shows sampled JVM used and committed memory. The overlay refreshes its text four times per second.
@@ -56,6 +78,8 @@ Desktop **F3** toggles a debug overlay. It starts hidden. Set `ANDROID_DEBUG_OVE
 To compare culling, use the same seed, camera position and direction, viewport, graphics settings and frame cap. Compare identical scenes after startup and warm-up with `CHUNK_FRUSTUM_CULLING` on and off. Record submitted geometry, frame times and heap across multiple frames.
 
 For a reproducible edit workload, use the default seed and change the highest solid block to dirt at local X = 3, Z = 3 in each of the first 5 × 4 horizontal chunk columns. Apply all 20 edits before the next render, record peak frame time and the number of frames until the pending count reaches zero, then restore the surface to grass before repeating. Culling reduces submissions where meshes lie outside the view. Its effect on frame time depends on the scene and hardware. Meshing and upload remain on the rendering thread.
+
+The scheduler scans pending entries for each attempt. One expensive upload can overrun the cooperative budget, including an upload during progressive loading. The renderer owns its chunk meshes, material, batch and shared atlas. It validates a replacement upload before publishing it and releases old meshes after replacement. The gameplay screen owns the crosshair and debug overlay. The overlay owns its font and batch. A zero-sized drawable suspends rendering until a positive resize. Android pause clears queued input. Managed resource restoration after Android context loss requires on-device verification.
 
 ## Block textures
 
@@ -93,6 +117,10 @@ Useful Gradle tasks and flags:
 Note that most tasks that are not specific to a single project can be run with `name:` prefix, where the `name` should be replaced with the ID of a specific project.
 For example, `core:clean` removes `build` folder only from the `core` project.
 
+## Run on desktop
+
+With JDK 21, run `./gradlew :lwjgl3:run --max-workers=1` from the repository root.
+
 ## Build an Android APK
 
 Use JDK 21 and an Android SDK with platform 36. Set `sdk.dir` in the project's `local.properties` or set `ANDROID_HOME` to the SDK directory. From the repository root, run:
@@ -105,11 +133,15 @@ Gradle signs the debug build and writes it to `android/build/outputs/apk/debug/a
 
 ## Tests
 
-Use JDK 21. The engine tests run on JUnit Platform and require no graphics context.
+Use JDK 21. The engine and core test suites run on JUnit Platform without an OpenGL context.
 
 ```sh
-./gradlew :engine:test --max-workers=1
-./gradlew :engine:check :core:compileJava :lwjgl3:compileJava --max-workers=1
+./gradlew :engine:test :core:test --max-workers=1
+./gradlew :engine:check :core:check :lwjgl3:compileJava --max-workers=1
 ```
 
-Open `engine/build/reports/tests/test/index.html` for the HTML report. XML results are in `engine/build/test-results/test/`.
+Each module writes its HTML report to `build/reports/tests/test/index.html` and its XML results to `build/test-results/test/`.
+
+## Scope and limitations
+
+One world-loading or mesh-upload operation can exceed its cooperative time target. Loading, simulation and OpenGL run on the application thread. The current worlds are finite, and Sprint 11's infinite horizontal storage and chunk streaming remain pending. Persistence and Android context-restoration verification on a device also remain pending.

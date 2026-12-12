@@ -49,7 +49,11 @@ Initial objectives:
 - Separate world data from rendering.
 - Prepare the foundations for chunks, meshes and collision detection.
 
-Chunks are independent voxel containers. Meshing, raycasting and collision use read-only voxel access with explicit bounds and distinct unavailable data. The playable world remains finite.
+Chunks are independent voxel containers. Meshing, raycasting and collision use read-only voxel access with explicit bounds and distinct unavailable data. The playable world remains finite. Sprint 11 infinite worlds and chunk streaming are pending.
+
+Keep world access, edits and dirty revision acknowledgment on the owning world thread. Mesh rebuilds acknowledge the exact revision they read. Core regression tests share the engine's centralized test versions and run without OpenGL.
+
+The application owns its shared Scene2D skin. Each session owns its world and graphics resources, transferred from progressive loading only when ready. Apply screen changes between frames on the rendering thread.
 
 Implement only the objective requested by the developer.
 
@@ -97,7 +101,7 @@ Communicate with the developer in Spanish.
 - Put unit tests in `src/test/java` and mirror the production packages.
 - Use JUnit Jupiter 6.1.3 through the JUnit BOM and AssertJ Core 3.27.7 for fluent assertions. Give test methods descriptive English names and parameterize repeated cases.
 - Keep engine unit tests independent of LibGDX and OpenGL.
-- Keep test dependency versions in `gradle.properties`. Declare the BOM, Jupiter, and AssertJ as `testImplementation` and the JUnit Platform launcher as `testRuntimeOnly` in `engine`.
+- Keep test dependency versions in `gradle.properties`. In `engine` and `core`, declare the BOM, Jupiter, and AssertJ as `testImplementation` and the JUnit Platform launcher as `testRuntimeOnly`.
 - Configure JUnit Platform and one test fork in the root build for Java modules. Android manages its test configuration separately.
 - Add Mockito only when a test genuinely requires mocking. Other new dependencies and version upgrades require developer approval.
 - Run the Gradle wrapper with `--max-workers=1` for local verification.
