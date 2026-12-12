@@ -149,4 +149,15 @@ class VoxelRaycasterTest {
         VoxelAccess edge = (x, y, z) -> x == Integer.MIN_VALUE ? 1 : 0;
         assertThat(VoxelRaycaster.cast(edge, Integer.MAX_VALUE - .5, .5, .5, 1, 0, 0, 10)).isNull();
     }
+
+    @Test
+    void reportsEdgeHitsWithoutWrappingAnUnrepresentablePlacementCoordinate() {
+        VoxelAccess world = (x, y, z) -> x == Integer.MAX_VALUE || x == Integer.MIN_VALUE ? 255 : 0;
+        var top = VoxelRaycaster.cast(world, (long) Integer.MAX_VALUE + 1, .5, .5, -1, 0, 0, 0);
+        assertThat(top).isEqualTo(new RaycastResult(Integer.MAX_VALUE, 0, 0, 1, 0, 0, 0));
+        org.assertj.core.api.Assertions.assertThatThrownBy(top::adjacentX).isInstanceOf(ArithmeticException.class);
+        var bottom = VoxelRaycaster.cast(world, (long) Integer.MIN_VALUE - 1, .5, .5, 1, 0, 0, 1);
+        assertThat(bottom).isEqualTo(new RaycastResult(Integer.MIN_VALUE, 0, 0, -1, 0, 0, 1));
+        org.assertj.core.api.Assertions.assertThatThrownBy(bottom::adjacentX).isInstanceOf(ArithmeticException.class);
+    }
 }

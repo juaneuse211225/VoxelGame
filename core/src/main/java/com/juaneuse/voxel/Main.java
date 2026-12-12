@@ -46,7 +46,7 @@ public class Main extends ApplicationAdapter {
         worldRenderer = new WorldRenderer(world.renderAccess());
         ApplicationType platform = Gdx.app.getType();
         if (platform == ApplicationType.Desktop || platform == ApplicationType.Android) {
-            blockInteraction = new BlockInteractionController(world);
+            blockInteraction = new BlockInteractionController(world.getVoxelWorld());
             try {
                 crosshair = new ShapeRenderer();
                 resizeCrosshair(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());

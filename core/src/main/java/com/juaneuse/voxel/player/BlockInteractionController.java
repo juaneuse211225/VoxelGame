@@ -9,13 +9,14 @@ import com.juaneuse.voxel.engine.block.BlockDefinition;
 import com.juaneuse.voxel.engine.physics.Aabb;
 import com.juaneuse.voxel.engine.raycast.RaycastResult;
 import com.juaneuse.voxel.engine.raycast.VoxelRaycaster;
-import com.juaneuse.voxel.world.World;
+import com.juaneuse.voxel.engine.world.VoxelAccess;
+import com.juaneuse.voxel.engine.world.VoxelWorld;
 
 public final class BlockInteractionController {
-    private final World world;
+    private final VoxelWorld world;
     private BlockDefinition selected = BlockDefinition.GRASS;
 
-    public BlockInteractionController(World world) {
+    public BlockInteractionController(VoxelWorld world) {
         this.world = world;
     }
 
@@ -41,22 +42,25 @@ public final class BlockInteractionController {
     public void edit(PerspectiveCamera camera, Player player, BlockDefinition block) {
         Vector3 origin = camera.position;
         Vector3 direction = camera.direction;
-        RaycastResult hit = VoxelRaycaster.cast(world.getVoxelWorld(), origin.x, origin.y, origin.z,
+        RaycastResult hit = VoxelRaycaster.cast(world, origin.x, origin.y, origin.z,
                 direction.x, direction.y, direction.z, GameConfig.BLOCK_INTERACTION_DISTANCE);
         if (hit == null) {
             return;
         }
         if (block == BlockDefinition.AIR) {
-            world.setBlock(hit.x(), hit.y(), hit.z(), BlockDefinition.AIR);
+            world.setBlockId(hit.x(), hit.y(), hit.z(), VoxelAccess.AIR_ID);
         } else if (hit.hasEntryFace()) {
-            placeBlock(hit.adjacentX(), hit.adjacentY(), hit.adjacentZ(), player.bounds(), block);
+            placeBlock(hit, player.bounds(), block);
         }
     }
 
-    private void placeBlock(int x, int y, int z, Aabb body, BlockDefinition block) {
-        if (world.isInside(x, y, z) && world.getBlock(x, y, z) == BlockDefinition.AIR
-                && !body.intersects(new Aabb(x, y, z, x + 1.0, y + 1.0, z + 1.0))) {
-            world.setBlock(x, y, z, block);
+    private void placeBlock(RaycastResult hit, Aabb body, BlockDefinition block) {
+        long x = (long) hit.x() + hit.normalX();
+        long y = (long) hit.y() + hit.normalY();
+        long z = (long) hit.z() + hit.normalZ();
+        if (world.bounds().contains(x, y, z) && world.sample((int) x, (int) y, (int) z) == VoxelAccess.AIR_ID
+                && !body.intersects(new Aabb(x, y, z, x + 1, y + 1, z + 1))) {
+            world.setBlockId((int) x, (int) y, (int) z, block.id());
         }
     }
 }

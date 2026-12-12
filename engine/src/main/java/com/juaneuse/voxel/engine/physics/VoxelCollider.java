@@ -10,7 +10,8 @@ public final class VoxelCollider {
     /**
      * Only newly crossed faces constrain an axis. If a body starts embedded, it can move out of
      * the intersecting solids, but other solids still block it. No automatic depenetration.
-     * Unavailable voxel data blocks movement like solid terrain.
+     * Unavailable voxel data blocks newly crossed faces like solid terrain. A body already
+     * overlapping unavailable cells can move out under the same rule as embedded solids.
      */
     public static CollisionResult move(VoxelAccess world, Aabb box, double dx, double dy, double dz) {
         if (!Double.isFinite(dx) || !Double.isFinite(dy) || !Double.isFinite(dz)) {
