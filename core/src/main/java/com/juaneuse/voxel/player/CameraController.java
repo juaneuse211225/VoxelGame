@@ -1,8 +1,6 @@
 package com.juaneuse.voxel.player;
 
-import com.badlogic.gdx.Application.ApplicationType;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.math.Vector3;
 import com.juaneuse.voxel.core.GameConfig;
@@ -14,8 +12,6 @@ public class CameraController {
 
     private float yaw = -90f;
     private float pitch = -10f;
-
-    private boolean cursorCaptured = true;
 
     public CameraController(Player player) {
 
@@ -32,9 +28,6 @@ public class CameraController {
 
         follow(player);
 
-        if (Gdx.app.getType() == ApplicationType.Desktop) {
-            Gdx.input.setCursorCatched(true);
-        }
     }
 
     public void follow(Player player) {
@@ -47,18 +40,6 @@ public class CameraController {
     }
 
     public void updateLook() {
-
-        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-
-            cursorCaptured = !cursorCaptured;
-
-            Gdx.input.setCursorCatched(cursorCaptured);
-        }
-
-        if (!cursorCaptured) {
-            return;
-        }
-
         rotate(Gdx.input.getDeltaX() * GameConfig.MOUSE_SENSITIVITY,
                 -Gdx.input.getDeltaY() * GameConfig.MOUSE_SENSITIVITY);
     }

@@ -15,21 +15,20 @@ import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.math.Frustum;
 import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.Disposable;
 import com.juaneuse.voxel.core.GameConfig;
 import com.juaneuse.voxel.engine.mesh.ChunkMesher;
 import com.juaneuse.voxel.engine.mesh.MeshData;
 import com.juaneuse.voxel.engine.world.ChunkPos;
 import com.juaneuse.voxel.engine.world.ChunkedVoxelAccess;
+import com.juaneuse.voxel.world.WorldLoadingTask;
 
-public class WorldRenderer implements Disposable {
+public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
     private final Environment lighting = new Environment();
     private final BlockTextureAtlas atlas;
     private final Material material;
     private final Map<ChunkPos, ChunkMesh> chunks = new HashMap<>();
     private final ChunkRebuildQueue rebuilds;
-    private final RenderStatistics statistics = new RenderStatistics(
-            GameConfig.USE_COLLISION_TEST_WORLD ? null : GameConfig.WORLD_SEED);
+    private final RenderStatistics statistics;
     private final ModelBatch modelBatch;
     private final ChunkedVoxelAccess voxels;
     private final BoundingBox priorityBounds = new BoundingBox();
@@ -38,13 +37,11 @@ public class WorldRenderer implements Disposable {
     private boolean disposed;
     private boolean frustumCulling = GameConfig.CHUNK_FRUSTUM_CULLING;
 
-    public WorldRenderer(ChunkedVoxelAccess world) {
-        this(world, GameConfig.MAX_MESH_REBUILDS_PER_FRAME, GameConfig.MESH_REBUILD_BUDGET_NS);
-    }
-
-    WorldRenderer(ChunkedVoxelAccess world, int maxRebuilds, long rebuildBudgetNs) {
+    public WorldRenderer(ChunkedVoxelAccess world, long seed) {
+        statistics = new RenderStatistics(seed);
         voxels = world;
-        rebuilds = new ChunkRebuildQueue(voxels, maxRebuilds, rebuildBudgetNs, System::nanoTime, this::rebuildChunk,
+        rebuilds = new ChunkRebuildQueue(voxels, GameConfig.MAX_MESH_REBUILDS_PER_FRAME,
+                GameConfig.MESH_REBUILD_BUDGET_NS, System::nanoTime, this::rebuildChunk,
                 (position, failure) -> Gdx.app.error("WorldRenderer", "Could not rebuild chunk " + position, failure));
         atlas = new BlockTextureAtlas();
         try {
@@ -57,14 +54,15 @@ public class WorldRenderer implements Disposable {
         try {
             lighting.set(new ColorAttribute(ColorAttribute.AmbientLight, 0.35f, 0.35f, 0.35f, 1f));
             lighting.add(new DirectionalLight().set(0.75f, 0.75f, 0.75f, -0.5f, -1f, -0.2f));
-            var initialDirty = new HashMap<ChunkPos, Long>();
-            voxels.forEachDirtyChunk(initialDirty::put);
-            voxels.forEachAllocatedChunk(this::rebuildChunk);
-            initialDirty.forEach(voxels::acknowledgeChunk);
         } catch (RuntimeException | Error failure) {
             GraphicsDisposal.release(failure, this);
             throw failure;
         }
+    }
+
+    @Override
+    public void build(ChunkPos position) {
+        rebuildChunk(position);
     }
 
     private void rebuildChunk(ChunkPos position) {
