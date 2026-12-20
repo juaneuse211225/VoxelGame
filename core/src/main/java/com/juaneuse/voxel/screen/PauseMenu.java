@@ -15,6 +15,7 @@ final class PauseMenu implements Disposable {
     private final Stage stage;
     private final MenuSkin skin;
     private final Runnable leave;
+    private final Label notice;
     private Dialog confirmation;
     private boolean disposed;
 
@@ -36,6 +37,9 @@ final class PauseMenu implements Disposable {
             Label world = new Label(worldName, skin, "muted");
             world.setWrap(true);
             panel.add(world).left().padBottom(16).row();
+            notice = new Label("", skin, "error");
+            notice.setWrap(true);
+            panel.add(notice).left().row();
             panel.add(MenuScreen.button(skin, "Continuar", "primary", continueGame)).height(48).row();
             panel.add(MenuScreen.button(skin, "Volver al menú principal", "default", this::confirm)).height(44);
             root.add(panel);
@@ -46,9 +50,13 @@ final class PauseMenu implements Disposable {
         }
     }
 
+    void notice(String message) {
+        notice.setText(message);
+    }
+
     private void confirm() {
         confirmation = MenuScreen.dialog(skin, "¿Volver al menú?",
-                "Los cambios en este mundo se perderán al salir.");
+                "Este mundo no tiene guardado permanente. Los cambios se perderán al salir.");
         confirmation.button("Cancelar");
         confirmation.button(MenuScreen.button(skin, "Salir del mundo", "primary", leave));
         confirmation.show(stage, null);

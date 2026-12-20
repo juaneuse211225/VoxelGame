@@ -55,7 +55,11 @@ class WorldSettingsTest {
             calls.incrementAndGet();
             return Long.MIN_VALUE;
         });
+        assertThat(settings.infinite()).isTrue();
+        assertThat(List.of(settings.width(), settings.height(), settings.depth())).containsExactly(0, 64, 0);
         var world = new World(settings);
+        assertThat(world.streaming().statistics().residentColumns()).isZero();
+        world.streaming().update(.5, .5);
         assertThat(world.getBlock(0, 0, 0)).isEqualTo(BlockDefinition.STONE);
         assertThat(settings.terrain().seed()).isEqualTo(Long.MIN_VALUE);
         assertThat(calls.get()).isOne();

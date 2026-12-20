@@ -49,7 +49,7 @@ public record WorldSettings(String name, int width, int height, int depth,
         } catch (NumberFormatException invalid) {
             throw new IllegalArgumentException("La semilla debe ser un entero de 64 bits.", invalid);
         }
-        return configure(name, resolved, collisionTest, false);
+        return configure(name, resolved, collisionTest, !collisionTest);
     }
 
     private static WorldSettings configure(String name, long seed, boolean collisionTest, boolean infinite) {

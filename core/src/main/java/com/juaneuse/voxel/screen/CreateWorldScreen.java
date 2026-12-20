@@ -61,7 +61,7 @@ final class CreateWorldScreen extends MenuScreen {
     }
 
     private String modeText() {
-        return collisionTest ? "Terreno: prueba de colisiones" : "Terreno: procedural";
+        return collisionTest ? "Terreno: prueba de colisiones" : "Terreno: infinito procedural";
     }
 
     private void create() {

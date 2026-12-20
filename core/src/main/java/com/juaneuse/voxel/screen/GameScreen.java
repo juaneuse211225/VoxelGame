@@ -1,5 +1,7 @@
 package com.juaneuse.voxel.screen;
 
+import java.util.function.LongSupplier;
+
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.ScreenAdapter;
@@ -19,10 +21,15 @@ import com.juaneuse.voxel.rendering.GraphicsDisposal;
 import com.juaneuse.voxel.rendering.WorldRenderer;
 import com.juaneuse.voxel.world.World;
 import com.juaneuse.voxel.world.WorldSettings;
+import com.juaneuse.voxel.rendering.WorldWorkBudget;
 
 final class GameScreen extends ScreenAdapter {
     private final Main game;
     private final boolean android;
+    private static final LongSupplier NO_WORK = () -> 0;
+    private final WorldWorkBudget workBudget = new WorldWorkBudget();
+    private final LongSupplier remaining = workBudget::remainingNs;
+    private World world;
     private WorldRenderer worldRenderer;
     private Player player;
     private PlayerController controller;
@@ -38,10 +45,12 @@ final class GameScreen extends ScreenAdapter {
     private boolean skipInput;
     private boolean leaving;
     private boolean disposed;
+    private boolean waitForMovementRelease;
 
     /** The caller transfers the renderer only after this constructor returns successfully. */
     GameScreen(Main game, WorldSettings settings, World world, WorldRenderer renderer, Vector3 spawn) {
         this.game = game;
+        this.world = world;
         android = Main.isAndroid();
         player = new Player(spawn.x, spawn.y, spawn.z);
         controller = new PlayerController(player, world);
@@ -55,6 +64,7 @@ final class GameScreen extends ScreenAdapter {
             }
             pauseMenu = new PauseMenu(game.ui(), settings.name(), () -> resumeRequested = true, this::leave);
             worldRenderer = renderer;
+            renderer.statistics().setWorldName(settings.name());
         } catch (RuntimeException | Error failure) {
             GraphicsDisposal.release(failure, this::dispose);
             throw failure;
@@ -88,13 +98,44 @@ final class GameScreen extends ScreenAdapter {
                 openPause();
             }
             if (resumeRequested) closePause();
-            if (!paused && !skipInput) updateGameplay(delta);
-            skipInput = false;
+        }
+
+        boolean active = !paused && !leaving;
+        boolean relocating = controller.respawnPending();
+        double focusX = relocating ? World.INFINITE_SPAWN_CENTER : player.x();
+        double focusZ = relocating ? World.INFINITE_SPAWN_CENTER : player.z();
+        workBudget.beginFrame();
+        long streamingBudget = active && world.streaming() != null
+                && workBudget.streamFirst(world.safetyReadyAt(focusX, focusZ), worldRenderer.hasPendingMeshes(), relocating)
+                ? workBudget.remainingNs() : 0;
+        worldRenderer.prepareTerrain(focusX, focusZ, streamingBudget);
+
+        if (active && relocating) {
+            if (touch != null) touch.reset();
+            try {
+                if (controller.tryRespawn()) {
+                    waitForMovementRelease = !android;
+                    pauseMenu.notice("");
+                    camera.follow(player);
+                }
+            } catch (IllegalStateException failure) {
+                pauseMenu.notice(failure.getMessage());
+                openPause();
+                active = false;
+            }
+        } else if (active && !skipInput) {
+            updateGameplay(delta);
+        }
+        skipInput = false;
+        if (!relocating) {
+            focusX = player.x();
+            focusZ = player.z();
         }
 
         // Stage drawing uses its own viewport. Restore the full backbuffer for the 3D pass.
         Gdx.gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
-        worldRenderer.render(camera.getCamera(), player.x(), player.y(), player.z(), delta, !paused && !leaving);
+        worldRenderer.renderPrepared(camera.getCamera(), player.x(), player.y(), player.z(),
+                focusX, focusZ, delta, active ? remaining : NO_WORK);
         if (paused) {
             pauseMenu.render(delta);
         } else {
@@ -107,17 +148,32 @@ final class GameScreen extends ScreenAdapter {
         if (!android) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.F3)) setOverlayEnabled(!overlayEnabled);
             camera.updateLook();
-            controller.update(delta, camera.yawRadians());
+            if (waitForMovementRelease) {
+                waitForMovementRelease = movementHeld();
+                controller.update(delta, camera.yawRadians(), 0, 0, false);
+            } else {
+                controller.update(delta, camera.yawRadians());
+            }
         } else {
             controller.update(delta, camera.yawRadians(), touch.forward(), touch.strafe(), touch.consumeJump());
         }
         camera.follow(player);
+        if (controller.respawnPending()) {
+            if (touch != null) touch.reset();
+            return;
+        }
         if (touch == null) {
             interaction.update(camera.getCamera(), player);
         } else {
             BlockDefinition edit;
             while ((edit = touch.pollEdit()) != null) interaction.edit(camera.getCamera(), player, edit);
         }
+    }
+
+    private static boolean movementHeld() {
+        return Gdx.input.isKeyPressed(Input.Keys.W) || Gdx.input.isKeyPressed(Input.Keys.A)
+                || Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.D)
+                || Gdx.input.isKeyPressed(Input.Keys.SPACE);
     }
 
     private void openPause() {
@@ -199,6 +255,7 @@ final class GameScreen extends ScreenAdapter {
         failure = GraphicsDisposal.release(failure, overlay);
         var renderer = worldRenderer;
         worldRenderer = null;
+        world = null;
         player = null;
         controller = null;
         camera = null;
