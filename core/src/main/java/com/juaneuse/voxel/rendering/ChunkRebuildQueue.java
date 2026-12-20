@@ -79,7 +79,9 @@ final class ChunkRebuildQueue {
     }
 
     void runFrame(double x, double y, double z, Predicate<ChunkPos> visible, long availableNs) {
-        long limit = Math.min(budgetNs, availableNs);
+        boolean singleAttempt = availableNs == WorldWorkBudget.ONE_MESH_ATTEMPT;
+        long limit = singleAttempt ? 1 : Math.min(budgetNs, availableNs);
+        int attemptLimit = singleAttempt ? 1 : maxAttempts;
         frame++;
         attempts = 0;
         successes = 0;
@@ -97,7 +99,7 @@ final class ChunkRebuildQueue {
         playerY = y;
         playerZ = z;
         this.visible = visible;
-        while (attempts < maxAttempts) {
+        while (attempts < attemptLimit) {
             if (attempts > 0 && clock.getAsLong() - start >= limit) {
                 break;
             }
@@ -116,13 +118,16 @@ final class ChunkRebuildQueue {
                     successes++;
                 }
                 retries.remove(selected);
-            } catch (RuntimeException | OutOfMemoryError failure) {
+            } catch (RuntimeException failure) {
                 failures++;
                 Retry previous = retries.get(selected);
                 int delay = previous == null || previous.revision != selectedRevision
                         ? INITIAL_RETRY_FRAMES : Math.min(previous.delay * 2, MAX_RETRY_FRAMES);
-                retries.put(selected, new Retry(selectedRevision, frame + delay, delay));
-                if (previous == null) {
+                // Keep the revision, but abandon repeat uploads after GPU memory exhaustion.
+                // A new revision or a renewed residency may be attempted again.
+                long nextFrame = failure instanceof ChunkMesh.UploadMemoryExhausted ? Long.MAX_VALUE : frame + delay;
+                retries.put(selected, new Retry(selectedRevision, nextFrame, delay));
+                if (previous == null || (nextFrame == Long.MAX_VALUE && previous.nextFrame != Long.MAX_VALUE)) {
                     reportFailure.accept(selected, failure);
                 }
             }

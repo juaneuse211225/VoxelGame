@@ -12,17 +12,18 @@ public final class RenderStatistics {
     final Long worldSeed;
     String worldName = "Stratawild";
     StreamingStatistics streaming;
-    long streamingNs, cleanupNs;
+    boolean streamingUpdated;
+    long streamingNs, cleanupNs, evictionNs, reconcileNs, geometryNs, uploadNs;
     int nonEmptyChunks;
     int fps;
     float frameSeconds;
     double playerX, playerY, playerZ;
     int chunkX, chunkY, chunkZ;
     int totalSlots, allocatedChunks, activeMeshes, submittedMeshes, culledMeshes, pendingChunks;
-    int rebuildAttempts, rebuiltChunks, rebuildFailures;
-    long rebuildNs, residencyNs, submittedVertices, submittedTriangles;
+    int rebuildAttempts, rebuiltChunks, rebuildFailures, peakMeshes;
+    long rebuildNs, residencyNs, submittedVertices, submittedTriangles, uploadFailures;
     long removedMeshes, totalRemovedMeshes;
-    long heapUsedBytes, heapCommittedBytes;
+    long heapUsedBytes, heapCommittedBytes, peakHeapUsedBytes;
     private boolean sampledHeap;
     private long lastHeapSample;
 
@@ -34,11 +35,14 @@ public final class RenderStatistics {
         this.worldName = worldName;
     }
 
-    void recordStreaming(StreamingStatistics streaming, long elapsedNs, long mandatoryNs) {
+    void recordStreaming(StreamingStatistics streaming, boolean updated, long elapsedNs, long evicted, long reconciled) {
         this.streaming = streaming;
+        streamingUpdated = updated;
         streamingNs = elapsedNs;
-        cleanupNs = mandatoryNs;
-        residencyNs = elapsedNs + mandatoryNs;
+        evictionNs = evicted;
+        reconcileNs = reconciled;
+        cleanupNs = evicted + reconciled;
+        residencyNs = elapsedNs + cleanupNs;
     }
 
     void beginFrame(float duration, int fps, double x, double y, double z) {
@@ -55,7 +59,8 @@ public final class RenderStatistics {
         submittedVertices = 0;
         submittedTriangles = 0;
         residencyNs = 0;
-        streamingNs = cleanupNs = 0;
+        streamingUpdated = false;
+        streamingNs = cleanupNs = evictionNs = reconcileNs = geometryNs = uploadNs = 0;
         removedMeshes = 0;
     }
 
@@ -67,6 +72,7 @@ public final class RenderStatistics {
         totalSlots = world.getChunkCapacity();
         allocatedChunks = world.getAllocatedChunkCount();
         activeMeshes = meshCount;
+        peakMeshes = Math.max(peakMeshes, meshCount);
         nonEmptyChunks = world.getNonEmptyChunkCount();
         pendingChunks = pending;
         rebuildAttempts = rebuilds == null ? 0 : rebuilds.attempts();
@@ -87,6 +93,7 @@ public final class RenderStatistics {
             lastHeapSample = now;
             heapCommittedBytes = RUNTIME.totalMemory();
             heapUsedBytes = heapCommittedBytes - RUNTIME.freeMemory();
+            peakHeapUsedBytes = Math.max(peakHeapUsedBytes, heapUsedBytes);
         }
     }
 }

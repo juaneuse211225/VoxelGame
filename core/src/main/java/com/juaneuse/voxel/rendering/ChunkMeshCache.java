@@ -32,6 +32,7 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
     private ChunkColumnPos focus;
     private int meshCount;
     private long retiredMeshes;
+    private long geometryNs, uploadNs, uploadFailures;
 
     private static final class Slot<M> {
         final Object residency;
@@ -154,9 +155,23 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
         M replacement = null;
         boolean current;
         try {
-            MeshData data = ChunkMesher.build(world, position.x(), position.y(), position.z());
+            long start = System.nanoTime();
+            MeshData data;
+            try {
+                data = ChunkMesher.build(world, position.x(), position.y(), position.z());
+            } finally {
+                geometryNs += System.nanoTime() - start;
+            }
             if (data.indices().length != 0) {
-                replacement = Objects.requireNonNull(createMesh.apply(position, data), "Mesh factory returned null");
+                start = System.nanoTime();
+                try {
+                    replacement = Objects.requireNonNull(createMesh.apply(position, data), "Mesh factory returned null");
+                } catch (RuntimeException failure) {
+                    uploadFailures++;
+                    throw failure;
+                } finally {
+                    uploadNs += System.nanoTime() - start;
+                }
             }
             current = slots.get(position) == previous && world.chunkResidency(position) == residency
                     && world.dirtyRevision(position) == revision;
@@ -219,7 +234,7 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
     }
 
     private void reportReleaseFailure(ChunkPos position, Throwable failure) {
-        if (failure instanceof Error && !(failure instanceof OutOfMemoryError)) {
+        if (failure instanceof Error) {
             GraphicsDisposal.rethrow(failure);
         }
         if (failure != null) {
@@ -243,6 +258,9 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
 
     int meshCount() { return meshCount; }
     long retiredMeshes() { return retiredMeshes; }
+    long geometryNs() { return geometryNs; }
+    long uploadNs() { return uploadNs; }
+    long uploadFailures() { return uploadFailures; }
 
     @Override
     public void dispose() {

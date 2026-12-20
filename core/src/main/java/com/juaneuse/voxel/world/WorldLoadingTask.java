@@ -20,6 +20,8 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
     public interface InitialMeshes extends Disposable {
         default void prepare(ChunkColumnPos focus) {}
         void build(ChunkPos position);
+        default long geometryNs() { return 0; }
+        default long uploadNs() { return 0; }
     }
 
     @FunctionalInterface
@@ -46,6 +48,8 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
     private S session;
     private int columns, generated, built;
     private long terrainNs, meshNs, maxUpdateNs;
+    private final long[] stageNs = new long[Stage.values().length];
+    private long geometryNs, uploadNs;
 
     public WorldLoadingTask(WorldSettings settings, Function<World, M> createMeshes,
                             SessionFactory<M, S> createSession, int columnsPerFrame, int meshesPerFrame,
@@ -124,6 +128,8 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
                     }
                 }
                 case SESSION -> {
+                    geometryNs = meshes.geometryNs();
+                    uploadNs = meshes.uploadNs();
                     session = createSession.create(world, meshes, spawn);
                     meshes = null;
                     world = null;
@@ -138,6 +144,7 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
         } finally {
             long elapsed = clock.getAsLong() - start;
             maxUpdateNs = Math.max(maxUpdateNs, elapsed);
+            stageNs[current.ordinal()] += elapsed;
             if (current == Stage.TERRAIN) terrainNs += elapsed;
             if (current == Stage.MESHES) meshNs += elapsed;
         }
@@ -181,6 +188,9 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
     public long terrainNs() { return terrainNs; }
     public long meshNs() { return meshNs; }
     public long maxUpdateNs() { return maxUpdateNs; }
+    public long stageNs(Stage stage) { return stageNs[stage.ordinal()]; }
+    public long geometryNs() { return geometryNs; }
+    public long uploadNs() { return uploadNs; }
 
     public S takeSession() {
         if (stage != Stage.READY) {

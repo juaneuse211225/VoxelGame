@@ -28,7 +28,7 @@ final class GameScreen extends ScreenAdapter {
     private final boolean android;
     private static final LongSupplier NO_WORK = () -> 0;
     private final WorldWorkBudget workBudget = new WorldWorkBudget();
-    private final LongSupplier remaining = workBudget::remainingNs;
+    private final LongSupplier remaining = workBudget::meshAllowanceNs;
     private World world;
     private WorldRenderer worldRenderer;
     private Player player;
@@ -110,6 +110,7 @@ final class GameScreen extends ScreenAdapter {
                 ? workBudget.remainingNs() : 0;
         worldRenderer.prepareTerrain(focusX, focusZ, streamingBudget);
 
+        workBudget.beginGameplay();
         if (active && relocating) {
             if (touch != null) touch.reset();
             try {
@@ -126,6 +127,7 @@ final class GameScreen extends ScreenAdapter {
         } else if (active && !skipInput) {
             updateGameplay(delta);
         }
+        workBudget.endGameplay();
         skipInput = false;
         if (!relocating) {
             focusX = player.x();

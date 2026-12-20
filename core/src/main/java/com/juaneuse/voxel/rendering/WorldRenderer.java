@@ -38,7 +38,8 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
     private final Consumer<ChunkMesh> drawMesh = this::drawMesh;
     private Frustum priorityFrustum;
     private boolean disposed;
-    private long retiredBeforeFrame, streamingNs, evictionNs;
+    private boolean streamingUpdated;
+    private long retiredBeforeFrame, streamingNs, evictionNs, reconcileNs;
     private boolean frustumCulling = GameConfig.CHUNK_FRUSTUM_CULLING;
 
     public WorldRenderer(ChunkedVoxelAccess world, long seed) {
@@ -96,6 +97,12 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
         }
     }
 
+    @Override
+    public long geometryNs() { return meshes.geometryNs(); }
+
+    @Override
+    public long uploadNs() { return meshes.uploadNs(); }
+
     private ChunkMesh createMesh(ChunkPos position, MeshData data) {
         return new ChunkMesh(data, position, voxels.bounds(), material, lighting, atlas);
     }
@@ -136,14 +143,19 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
     public void prepareTerrain(double x, double z, long availableNs) {
         requireOpen();
         retiredBeforeFrame = meshes.retiredMeshes();
-        streamingNs = evictionNs = 0;
+        streamingNs = evictionNs = reconcileNs = 0;
+        streamingUpdated = false;
         if (streaming != null && availableNs > 0) {
             long start = System.nanoTime();
             streaming.update(x, z, availableNs);
             streamingNs = System.nanoTime() - start;
+            streamingUpdated = true;
             start = System.nanoTime();
-            rebuilds.discardColumns(streaming.removedColumns());
-            meshes.evict(streaming.focus(), rebuilds::discard);
+            var removed = streaming.removedColumns();
+            if (!removed.isEmpty()) {
+                rebuilds.discardColumns(removed);
+                meshes.evict(streaming.focus(), rebuilds::discard);
+            }
             evictionNs = System.nanoTime() - start;
         }
     }
@@ -160,16 +172,21 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
             long start = System.nanoTime();
             meshes.synchronize(ChunkColumnPos.fromBlock((int) Math.floor(focusX), (int) Math.floor(focusZ)),
                     rebuilds::discard);
-            evictionNs += System.nanoTime() - start;
-            statistics.recordStreaming(streaming.statistics(), streamingNs, evictionNs);
+            reconcileNs = System.nanoTime() - start;
+            statistics.recordStreaming(streaming.statistics(), streamingUpdated, streamingNs, evictionNs, reconcileNs);
         }
         priorityFrustum = camera.frustum;
         long available = remainingNs.getAsLong();
-        if (available > 0) {
+        long previousGeometry = meshes.geometryNs(), previousUpload = meshes.uploadNs();
+        long previousUploadFailures = meshes.uploadFailures();
+        if (available != 0) {
             rebuilds.runFrame(focusX, playerY, focusZ, visibleForPriority, available);
         }
-        statistics.recordWorld(voxels, meshes.meshCount(), available > 0 ? rebuilds : null,
+        statistics.recordWorld(voxels, meshes.meshCount(), available != 0 ? rebuilds : null,
                 meshes.pendingWork().getDirtyChunkCount());
+        statistics.geometryNs = meshes.geometryNs() - previousGeometry;
+        statistics.uploadNs = meshes.uploadNs() - previousUpload;
+        statistics.uploadFailures = meshes.uploadFailures() - previousUploadFailures;
         statistics.removedMeshes = meshes.retiredMeshes() - retiredBeforeFrame;
         statistics.totalRemovedMeshes = meshes.retiredMeshes();
         statistics.sampleHeap(System.nanoTime());

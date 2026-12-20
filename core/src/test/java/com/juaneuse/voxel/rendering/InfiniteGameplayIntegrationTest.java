@@ -54,11 +54,13 @@ class InfiniteGameplayIntegrationTest {
                 fixture.cache.evict(streaming.focus(), fixture.queue::discard);
                 unloadedColumns += streaming.removedColumns().size();
             }
+            budget.beginGameplay();
             double yaw = frame < 170 || frame >= 510 ? 0 : Math.PI;
             double movement = frame >= 680 ? 0 : 1;
             controller.update(8.0 / 60, yaw, movement, 0, false);
+            budget.endGameplay();
             fixture.focus(ChunkColumnPos.fromBlock((int) Math.floor(player.x()), (int) Math.floor(player.z())));
-            fixture.queue.runFrame(player.x(), player.y(), player.z(), position -> true, budget.remainingNs());
+            fixture.queue.runFrame(player.x(), player.y(), player.z(), position -> true, budget.meshAllowanceNs());
             peakMeshes = Math.max(peakMeshes, fixture.cache.meshCount());
             peakPending = Math.max(peakPending, fixture.cache.pendingWork().getDirtyChunkCount());
             assertThat(world.bodyAvailable(player.bounds())).isTrue();

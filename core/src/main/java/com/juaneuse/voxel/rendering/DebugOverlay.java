@@ -54,28 +54,30 @@ public final class DebugOverlay implements Disposable {
             String terrain = stream == null ? "" : String.format(Locale.ROOT,
                     "Columns %d (peak %d) | Non-empty chunks %d | Safety %s\n"
                             + "Pending load %d / unload %d | Session edits %d\n"
-                            + "Stream %.2f ms | Cleanup %.2f ms | World work %.2f ms\n",
+                            + "Stream %s | Evict %.2f ms | Reconcile %.2f ms\n",
                     stream.residentColumns(), stream.peakResidentColumns(), stats.nonEmptyChunks,
                     stream.safetyReady() ? "ready" : "pending", stream.missingTargetColumns(), stream.pendingRemovals(),
-                    stream.retainedEdits(), stats.streamingNs / 1e6, stats.cleanupNs / 1e6,
-                    (stats.residencyNs + stats.rebuildNs) / 1e6);
+                    stream.retainedEdits(), stats.streamingUpdated
+                            ? String.format(Locale.ROOT, "%.2f ms", stats.streamingNs / 1e6) : "skipped",
+                    stats.evictionNs / 1e6, stats.reconcileNs / 1e6);
             String lines = String.format(Locale.ROOT, """
                     %s | %d FPS | Frame %.2f ms
                     Player %.1f, %.1f, %.1f | Chunk %d, %d, %d
                     Seed %s
-                    %sChunk slots %d | Allocated %d | Meshes %d
+                    %sChunk slots %d | Allocated %d | Meshes %d (peak %d)
                     Submitted %d | Culled %d
                     Submitted vertices %d | Triangles %d
-                    Pending %d | Attempts %d | Done %d | Failed %d
+                    Pending %d | Attempts %d | Done %d | Failed %d (upload %d)
                     Removed meshes %d (total %d) | Residency %.2f ms
-                    Rebuild %.2f ms | Java heap %.1f / %.1f MiB
+                    Rebuild %.2f ms (CPU geometry %.2f / upload %.2f)
+                    Java heap %.1f / %.1f MiB (sampled peak %.1f)
                     """, stats.worldName, stats.fps, stats.frameSeconds * 1000.0, stats.playerX, stats.playerY, stats.playerZ,
                     stats.chunkX, stats.chunkY, stats.chunkZ, stats.worldSeed == null ? "collision test" : stats.worldSeed,
-                    terrain, stats.totalSlots, stats.allocatedChunks, stats.activeMeshes, stats.submittedMeshes, stats.culledMeshes,
+                    terrain, stats.totalSlots, stats.allocatedChunks, stats.activeMeshes, stats.peakMeshes, stats.submittedMeshes, stats.culledMeshes,
                     stats.submittedVertices, stats.submittedTriangles, stats.pendingChunks, stats.rebuildAttempts,
-                    stats.rebuiltChunks, stats.rebuildFailures, stats.removedMeshes, stats.totalRemovedMeshes,
-                    stats.residencyNs / 1_000_000.0, stats.rebuildNs / 1_000_000.0,
-                    stats.heapUsedBytes / MIB, stats.heapCommittedBytes / MIB);
+                    stats.rebuiltChunks, stats.rebuildFailures, stats.uploadFailures, stats.removedMeshes, stats.totalRemovedMeshes,
+                    stats.residencyNs / 1_000_000.0, stats.rebuildNs / 1e6, stats.geometryNs / 1e6, stats.uploadNs / 1e6,
+                    stats.heapUsedBytes / MIB, stats.heapCommittedBytes / MIB, stats.peakHeapUsedBytes / MIB);
             shadow.setText(lines, 9, height - 9);
             text.setText(lines, 8, height - 8);
             lastRefresh = now;

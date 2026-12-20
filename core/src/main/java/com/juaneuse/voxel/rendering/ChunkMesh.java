@@ -22,6 +22,12 @@ import static com.juaneuse.voxel.engine.world.ChunkCoordinates.global;
 
 /** Owns one chunk's GPU buffers. Create, render and dispose on the rendering thread. */
 final class ChunkMesh implements Disposable {
+    static final class UploadMemoryExhausted extends IllegalStateException {
+        UploadMemoryExhausted() {
+            super("OpenGL could not allocate chunk mesh buffers (GL_OUT_OF_MEMORY)");
+        }
+    }
+
     // Skip binding vertex attributes while forcing the upload, before a shader is selected.
     private static final int[] UPLOAD_ONLY = {-1, -1, -1};
     private final Renderable renderable = new Renderable();
@@ -74,6 +80,9 @@ final class ChunkMesh implements Disposable {
             }
 
             int error = drainErrors(Gdx.gl::glGetError);
+            if (error == GL20.GL_OUT_OF_MEMORY) {
+                throw new UploadMemoryExhausted();
+            }
             if (error != GL20.GL_NO_ERROR) {
                 throw new IllegalStateException("OpenGL mesh upload failed with error " + error);
             }

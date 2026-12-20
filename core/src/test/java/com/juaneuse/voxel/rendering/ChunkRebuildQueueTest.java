@@ -9,6 +9,7 @@ import com.juaneuse.voxel.engine.world.FiniteVoxelWorld;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ChunkRebuildQueueTest {
     private final FiniteVoxelWorld world = new FiniteVoxelWorld(128, 16, 16);
@@ -73,6 +74,34 @@ class ChunkRebuildQueueTest {
         assertThat(built).containsExactly(pos(0), pos(1), pos(0), pos(0));
         assertThat(world.getDirtyChunks()).isEmpty();
         assertThat(queue.successes()).isEqualTo(1);
+    }
+
+    @Test
+    void propagatesJvmMemoryExhaustionWithTheRevisionStillPending() {
+        dirty(0);
+        var queue = queue(2, 100, position -> { throw new OutOfMemoryError("fixture"); });
+        assertThatThrownBy(() -> runFrame(queue)).isInstanceOf(OutOfMemoryError.class);
+        assertThat(world.getDirtyChunks()).containsExactly(pos(0));
+        assertThat(logged).isEmpty();
+    }
+
+    @Test
+    void gpuMemoryExhaustionDoesNotRetryAnUnchangedUploadAndLeavesOtherWorkEligible() {
+        dirty(0); dirty(1);
+        var queue = queue(1, 100, position -> {
+            if (position.equals(pos(0)) && world.getBlockId(1, 1, 1) != 3) {
+                throw new ChunkMesh.UploadMemoryExhausted();
+            }
+            built.add(position);
+        });
+        for (int frame = 0; frame < 250; frame++) runFrame(queue);
+        assertThat(built).containsExactly(pos(1));
+        assertThat(logged).containsExactly(pos(0));
+        assertThat(world.getDirtyChunks()).containsExactly(pos(0));
+        world.setBlockId(1, 1, 1, (byte) 3);
+        runFrame(queue);
+        assertThat(built).containsExactly(pos(1), pos(0));
+        assertThat(world.getDirtyChunkCount()).isZero();
     }
 
     @Test
