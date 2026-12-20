@@ -49,7 +49,7 @@ Initial objectives:
 - Separate world data from rendering.
 - Prepare the foundations for chunks, meshes and collision detection.
 
-Chunks are independent voxel containers. Meshing, raycasting and collision use read-only voxel access with explicit bounds and distinct unavailable data. The playable world remains finite. `InfiniteVoxelWorld` provides engine-only storage and in-memory session edits. `ChunkStreamingController` owns residency for its world and runs synchronous, bounded updates on the owning world thread. Dynamic rendering and gameplay integration are pending.
+Chunks are independent voxel containers. Meshing, raycasting and collision use read-only voxel access with explicit bounds and distinct unavailable data. New games use the streamed infinite world, with finite development and collision-test modes retained. `InfiniteVoxelWorld` provides engine-only storage and in-memory session edits. `ChunkStreamingController` owns residency for its world and runs synchronous, bounded updates on the owning world thread. The renderer owns its meshes and validates residency identities and dirty revisions before publication. Gameplay shares a cooperative streaming and reconstruction deadline, consumes removals before physics, and waits for resident terrain before spawning or respawning.
 
 Keep world access, edits and dirty revision acknowledgment on the owning world thread. Mesh rebuilds acknowledge the exact revision they read. Core regression tests share the engine's centralized test versions and run without OpenGL.
 
