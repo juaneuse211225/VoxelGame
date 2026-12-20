@@ -57,13 +57,39 @@ The default terrain parameters use a base height of 24, amplitude 12, frequency 
 
 `TerrainGenerator.generateChunk` creates an independent chunk from its position and the world height. Horizontal coordinates can be negative. Startup uses `generateColumn` to share a temporary heightmap between vertical chunks. The finite world copies chunks on installation, clips partial edge chunks and rejects installation over an edited or previously installed slot. It invalidates the owner and the neighbors along populated faces.
 
-Meshing, raycasting and collision read through `VoxelAccess`. A world may provide a smaller bounds envelope to clip queries. Inside it, unavailable voxels hide neighboring mesh faces, stop rays and block collision sweeps. Beyond the envelope there is air. The playable world still uses a finite grid starting at zero. Infinite storage, streaming and asynchronous generation remain future work.
+Meshing, raycasting and collision read through `VoxelAccess`. A world may provide a smaller bounds envelope to clip queries. Inside it, unavailable voxels hide neighboring mesh faces, stop rays and block collision sweeps. Beyond the envelope there is air. The playable world uses a finite grid starting at zero.
 
 `VoxelWorld` adds block edits. `ChunkedVoxelAccess` supplies the renderer with allocated chunk positions, counts and `DirtyChunkAccess`. Rebuilds acknowledge the revision they built, so an older acknowledgment leaves newer edits pending. Reads, edits, scheduling and acknowledgment share the world thread. Revision checks provide ordering guarantees on that thread.
 
 An unallocated slot in the finite world is known air. If availability changes in another implementation, invalidate the changed chunk and its face neighbors where sampled boundaries change. Bodies already overlapping unavailable space can move out under the same rules as embedded bodies. Placement beyond the signed integer grid is ignored. Float-based camera coordinates and mesh transforms lose sub-block precision at large distances and can merge adjacent voxel positions near ±2²⁴. The current finite worlds are well within that range.
 
 Select **Terreno: prueba de colisiones** to use the original 32 × 16 × 32 development layout with its flat floor, L-shaped wall and elevated platform. Near X = 20, Z = 7, jump up the steps or jump underneath the platform to test the low ceiling.
+
+### Sparse horizontal storage (Sprint 11.1)
+
+`InfiniteVoxelWorld` is an engine-only implementation of `VoxelWorld` and `ChunkedVoxelAccess`. Its map stores resident 16 × 16 columns, each with sparse vertical `Chunk` objects. X and Z use signed `int` voxel coordinates, corresponding to chunk coordinates −134,217,728 to 134,217,727. Y spans `[0, height)` with a positive `int` height and a default of 64. The number of represented vertical slots must fit the existing `int` metadata contract. Practical rendering precision remains subject to the float limits above.
+
+On the owning world thread, call `installColumn(position, generator.generateColumn(position.x(), position.z(), height))` to install authored or generated data. Installation validates positions and duplicates, clips cells past a partial top, copies the supplied chunks and applies retained edits before publication. Pass an empty list to make a column known air. An omitted vertical chunk in a resident column also reads as air. A missing column reads as `UNAVAILABLE` inside the envelope. Queries perform no generation, and edits to missing columns and out-of-height cells are ignored.
+
+`removeColumn(position)` returns whether it removed a resident column. It drops resident chunk data and pending work for that column. Installation and removal invalidate resident neighbors with blocks on shared faces. Actual boundary edits also invalidate relevant face neighbors. The ordered dirty map assigns revisions across the world's lifetime, and acknowledgments only clear the matching revision. A future mesh cache must evict all its meshes for a successfully removed column and process the dirty entries for the surviving neighbors.
+
+The world retains one sparse override per edited cell, including edits to air. It keeps the latest value across removal and reinstallation. Editing a cell back to the supplied baseline clears its override. Memory for resident chunks follows the loaded columns, while overrides can grow with distinct edits until the session ends. Resident columns, represented slots, instantiated chunks and allocated 4,096-byte arrays are reported separately. A cleared chunk can remain instantiated without an array until removal.
+
+The CPU-only traversal test can be selected with `./gradlew :engine:test --tests '*InfiniteVoxelWorldIntegrationTest' --max-workers=1`. It reports the bounded resident footprint and local timing in the test XML.
+
+### Chunk streaming (Sprint 11.2)
+
+Create `ChunkStreamingController(world, terrainSettings, streamingSettings)` on the owning world thread. Give it exclusive control of column installation and removal while it is in use. Block edits and dirty acknowledgments still go to the world. `update(x, z)` accepts finite horizontal block coordinates and floors them before locating the focus column. Inputs whose floor falls outside the signed `int` voxel grid are rejected. Load and safety squares are clipped at the grid edges.
+
+`StreamingSettings.DEFAULT` loads a radius of 4, retains a radius of 5 and gives priority to a safety radius of 1. All radii use Chebyshev distance. Missing columns load from nearest to farthest, with the focus first. Resident columns outside retention are removed from farthest to nearest. Both orders break ties by ascending X and then Z. Only focus-column changes rebuild the target. Requests and retry entries that fall outside their active regions are discarded.
+
+The default update allows one generation attempt and two removal attempts under a shared 4 ms cooperative budget. The clock includes selection and scheduling. The first eligible operation can start after selection, and an indivisible operation may overrun the budget. Work alternates when both kinds are eligible. At capacity, cleanup comes first. The hard limit is `(2 × retention radius + 1)²`, which is **121** at the default setting, including during rapid transitions. Distant columns can occupy part of that limit while cleanup catches up. Supported radii run from 0 through 16 with safety ≤ load ≤ retention. Each operation limit is between 1 and 64, and the nanosecond budget must be positive. The retention region must fit the world's represented slot capacity.
+
+`statistics()` reports focus, terrain readiness, pending work, attempt and failure counts, duration, peak residency and retained edits. Unloaded target columns remain `UNAVAILABLE`. Available empty space remains air. Recoverable failures leave the operation eligible for retry eight updates later if relevant, and `lastFailure()` exposes the cause from the latest update. Other eligible work continues. Fatal errors propagate. Session edits survive streaming and can grow with the number of modified cells.
+
+For Sprint 11.3, consume `removedColumns()` after each update to evict graphical meshes for those positions. Handle current dirty revisions for resident neighbors. These lists describe terrain residency. A future gameplay integration must wait for the destination safety region before moving or spawning the player there.
+
+Run the CPU exploration workload with `./gradlew :engine:test --tests '*ChunkStreamingIntegrationTest' --max-workers=1`. The prolonged traversal uses a fixed test clock for deterministic scheduling and measures actual update times separately. Its test XML reports successful operations, peak pending work and residency, retained edits, mean, maximum and P95 update time. Dirty acknowledgments in the workload simulate consumption of revisions.
 
 ## Rendering diagnostics
 
@@ -144,4 +170,4 @@ Each module writes its HTML report to `build/reports/tests/test/index.html` and 
 
 ## Scope and limitations
 
-One world-loading or mesh-upload operation can exceed its cooperative time target. Loading, simulation and OpenGL run on the application thread. The current worlds are finite, and Sprint 11's infinite horizontal storage and chunk streaming remain pending. Persistence and Android context-restoration verification on a device also remain pending.
+One world-loading or mesh-upload operation can exceed its cooperative time target. Loading, simulation and OpenGL run on the application thread. The playable worlds are finite. Dynamic rendering, infinite-world gameplay integration, persistence and Android context-restoration verification on a device remain pending.
