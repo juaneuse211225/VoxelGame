@@ -75,6 +75,12 @@ public final class ChunkStreamingController {
      * finishes before the clock is checked again. Consume removedColumns before the next update.
      */
     public void update(double x, double z) {
+        update(x, z, settings.workBudgetNs());
+    }
+
+    /** Cooperates with a caller's frame deadline while preserving the streaming operation limits. */
+    public void update(double x, double z, long budgetNs) {
+        if (budgetNs <= 0) throw new IllegalArgumentException("Streaming budget must be positive");
         int cx = focusChunk(x);
         int cz = focusChunk(z);
         checkResidentLimit();
@@ -93,7 +99,7 @@ public final class ChunkStreamingController {
                     || world.isColumnResident(pos));
             removalRetries.keySet().removeIf(pos -> distance(pos) <= settings.retentionRadius()
                     || !world.isColumnResident(pos));
-            stream(start);
+            stream(start, Math.min(settings.workBudgetNs(), budgetNs));
         } finally {
             workDuration = clock.getAsLong() - start;
         }
@@ -140,10 +146,10 @@ public final class ChunkStreamingController {
         return Math.max(Math.abs(pos.x() - focus.x()), Math.abs(pos.z() - focus.z()));
     }
 
-    private void stream(long start) {
+    private void stream(long start, long budgetNs) {
         while (generationAttempts < settings.maxGenerationAttempts() || removalAttempts < settings.maxRemovalAttempts()) {
             boolean attemptedWork = generationAttempts + removalAttempts > 0;
-            if (attemptedWork && clock.getAsLong() - start >= settings.workBudgetNs()) {
+            if (attemptedWork && clock.getAsLong() - start >= budgetNs) {
                 break;
             }
             boolean mayGenerate = generationAttempts < settings.maxGenerationAttempts()
@@ -154,7 +160,7 @@ public final class ChunkStreamingController {
             if (load == null && unload == null) {
                 break;
             }
-            if (attemptedWork && clock.getAsLong() - start >= settings.workBudgetNs()) {
+            if (attemptedWork && clock.getAsLong() - start >= budgetNs) {
                 break;
             }
             if (unload != null && (load == null || preferRemoval)) {
@@ -218,6 +224,19 @@ public final class ChunkStreamingController {
         removed.add(pos);
     }
 
+    public ChunkedVoxelAccess voxelAccess() {
+        return world;
+    }
+
+    public StreamingSettings settings() {
+        return settings;
+    }
+
+    /** The current focus column, or null before the first update. */
+    public ChunkColumnPos focus() {
+        return focus;
+    }
+
     /** Immutable snapshot of removed positions from the latest update, in removal order. */
     public List<ChunkColumnPos> removedColumns() {
         return List.copyOf(removed);
@@ -229,6 +248,15 @@ public final class ChunkStreamingController {
     }
 
     /** Computes a snapshot on demand. Readiness refers to resident terrain. */
+    public boolean safetyReady() {
+        if (focus == null) return false;
+        for (var position : target) {
+            if (distance(position) > settings.safetyRadius()) break;
+            if (!world.isColumnResident(position)) return false;
+        }
+        return true;
+    }
+
     public StreamingStatistics statistics() {
         int missing = 0;
         boolean safetyReady = focus != null;

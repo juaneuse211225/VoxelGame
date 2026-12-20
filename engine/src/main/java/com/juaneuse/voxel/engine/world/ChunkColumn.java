@@ -14,6 +14,7 @@ import static com.juaneuse.voxel.engine.world.VoxelAccess.AIR_ID;
 /** Resident data owned by a single world. Missing vertical chunks are known air. */
 final class ChunkColumn {
     private final ChunkColumnPos position;
+    private final Object residency = new Object();
     private final NavigableMap<Integer, Chunk> chunks = new TreeMap<>();
 
     ChunkColumn(ChunkColumnPos position, int worldHeight, List<Chunk> sources) {
@@ -35,6 +36,10 @@ final class ChunkColumn {
 
     ChunkColumnPos position() {
         return position;
+    }
+
+    Object residency() {
+        return residency;
     }
 
     Chunk chunkAt(int y) {

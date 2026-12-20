@@ -131,6 +131,15 @@ public final class InfiniteVoxelWorld implements VoxelWorld, ChunkedVoxelAccess 
         return columns.containsKey(position);
     }
 
+    @Override
+    public Object chunkResidency(ChunkPos position) {
+        if (position.y() < 0 || position.y() >= slotsPerColumn) {
+            return null;
+        }
+        ChunkColumn column = findColumn(position.x(), position.z());
+        return column == null ? null : column.residency();
+    }
+
     public int getResidentColumnCount() {
         return columns.size();
     }
@@ -157,6 +166,11 @@ public final class InfiniteVoxelWorld implements VoxelWorld, ChunkedVoxelAccess 
     }
 
     /** Counts the resident Chunk objects currently backed by voxel arrays. */
+    @Override
+    public int getNonEmptyChunkCount() {
+        return getAllocatedVoxelArrayCount();
+    }
+
     public int getAllocatedVoxelArrayCount() {
         int count = 0;
         for (ChunkColumn column : columns.values()) {

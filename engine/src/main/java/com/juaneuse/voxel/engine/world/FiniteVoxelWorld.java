@@ -72,6 +72,11 @@ public final class FiniteVoxelWorld implements VoxelWorld, ChunkedVoxelAccess {
     }
 
     @Override
+    public Object chunkResidency(ChunkPos position) {
+        return containsChunk(position.x(), position.y(), position.z()) ? this : null;
+    }
+
+    @Override
     public int getChunkCapacity() {
         return chunks.length;
     }
