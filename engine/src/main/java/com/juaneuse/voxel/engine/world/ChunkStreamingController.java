@@ -1,0 +1,248 @@
+package com.juaneuse.voxel.engine.world;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
+import java.util.function.Predicate;
+
+import com.juaneuse.voxel.engine.terrain.TerrainGenerator;
+import com.juaneuse.voxel.engine.terrain.TerrainSettings;
+
+/** Synchronous terrain streaming on the owning world thread. The controller owns column residency. */
+public final class ChunkStreamingController {
+    private static final int RETRY_INTERVAL = 8;
+
+    public enum Operation { GENERATE, INSTALL, REMOVE }
+
+    public record Failure(Operation operation, ChunkColumnPos position, RuntimeException cause) {}
+
+    private final InfiniteVoxelWorld world;
+    private final StreamingSettings settings;
+    private final LongSupplier clock;
+    private final Function<ChunkColumnPos, List<Chunk>> generateColumn;
+    private final Predicate<ChunkColumnPos> removeColumn;
+    private final List<ChunkColumnPos> target = new ArrayList<>();
+    private final List<ChunkColumnPos> outsideRetention = new ArrayList<>();
+    private final List<ChunkColumnPos> removed = new ArrayList<>();
+    private final Map<ChunkColumnPos, Long> generationRetries = new HashMap<>();
+    private final Map<ChunkColumnPos, Long> removalRetries = new HashMap<>();
+    private final Comparator<ChunkColumnPos> nearFirst = Comparator.comparingInt(this::distance)
+            .thenComparingInt(ChunkColumnPos::x).thenComparingInt(ChunkColumnPos::z);
+    private final Comparator<ChunkColumnPos> farFirst = Comparator.<ChunkColumnPos>comparingInt(pos -> -distance(pos))
+            .thenComparingInt(ChunkColumnPos::x).thenComparingInt(ChunkColumnPos::z);
+    private ChunkColumnPos focus;
+    private boolean preferRemoval;
+    private long updateNumber;
+    private int generationAttempts, generated, generationFailures;
+    private int removalAttempts, removalFailures;
+    private int peakResident;
+    private long workDuration;
+    private Failure lastFailure;
+
+    public ChunkStreamingController(InfiniteVoxelWorld world, TerrainSettings terrain, StreamingSettings settings) {
+        this(world, settings, System::nanoTime, generator(world, terrain), world::removeColumn);
+    }
+
+    ChunkStreamingController(InfiniteVoxelWorld world, StreamingSettings settings, LongSupplier clock,
+                             Function<ChunkColumnPos, List<Chunk>> generateColumn, Predicate<ChunkColumnPos> removeColumn) {
+        this.world = Objects.requireNonNull(world);
+        this.settings = Objects.requireNonNull(settings);
+        this.clock = Objects.requireNonNull(clock);
+        this.generateColumn = Objects.requireNonNull(generateColumn);
+        this.removeColumn = Objects.requireNonNull(removeColumn);
+        int verticalSlots = ChunkCoordinates.chunk((int) world.bounds().maxY() - 1) + 1;
+        if ((long) verticalSlots * settings.residentLimit() > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("The retention region exceeds the world's chunk slot capacity");
+        }
+        checkResidentLimit();
+        peakResident = world.getResidentColumnCount();
+    }
+
+    private static Function<ChunkColumnPos, List<Chunk>> generator(InfiniteVoxelWorld world, TerrainSettings terrain) {
+        var generator = new TerrainGenerator(Objects.requireNonNull(terrain));
+        int height = (int) world.bounds().maxY();
+        return pos -> generator.generateColumn(pos.x(), pos.z(), height);
+    }
+
+    /**
+     * Updates terrain residency around the given world position. Coordinates use voxel floor semantics.
+     * The first eligible operation may run even when selection used the budget. A running operation
+     * finishes before the clock is checked again. Consume removedColumns before the next update.
+     */
+    public void update(double x, double z) {
+        int cx = focusChunk(x);
+        int cz = focusChunk(z);
+        checkResidentLimit();
+        long start = clock.getAsLong();
+        updateNumber++;
+        generationAttempts = generated = generationFailures = removalAttempts = removalFailures = 0;
+        lastFailure = null;
+        removed.clear();
+        try {
+            if (focus == null || focus.x() != cx || focus.z() != cz) {
+                focus = new ChunkColumnPos(cx, cz);
+                rebuildTarget();
+            }
+            collectRemovals();
+            generationRetries.keySet().removeIf(pos -> distance(pos) > settings.loadRadius()
+                    || world.isColumnResident(pos));
+            removalRetries.keySet().removeIf(pos -> distance(pos) <= settings.retentionRadius()
+                    || !world.isColumnResident(pos));
+            stream(start);
+        } finally {
+            workDuration = clock.getAsLong() - start;
+        }
+    }
+
+    private static int focusChunk(double coordinate) {
+        if (!Double.isFinite(coordinate) || coordinate < Integer.MIN_VALUE
+                || coordinate >= (long) Integer.MAX_VALUE + 1) {
+            throw new IllegalArgumentException("Focus is outside the integer voxel grid");
+        }
+        return ChunkCoordinates.chunk((int) Math.floor(coordinate));
+    }
+
+    private void checkResidentLimit() {
+        if (world.getResidentColumnCount() > settings.residentLimit()) {
+            throw new IllegalArgumentException("The world already exceeds the controller's resident column limit");
+        }
+    }
+
+    private void rebuildTarget() {
+        target.clear();
+        int radius = settings.loadRadius();
+        for (int x = focus.x() - radius; x <= focus.x() + radius; x++) {
+            for (int z = focus.z() - radius; z <= focus.z() + radius; z++) {
+                if (ChunkColumnPos.supports(x, z)) {
+                    target.add(new ChunkColumnPos(x, z));
+                }
+            }
+        }
+        target.sort(nearFirst);
+    }
+
+    private void collectRemovals() {
+        outsideRetention.clear();
+        world.forEachResidentColumn(pos -> {
+            if (distance(pos) > settings.retentionRadius()) {
+                outsideRetention.add(pos);
+            }
+        });
+        outsideRetention.sort(farFirst);
+    }
+
+    private int distance(ChunkColumnPos pos) {
+        return Math.max(Math.abs(pos.x() - focus.x()), Math.abs(pos.z() - focus.z()));
+    }
+
+    private void stream(long start) {
+        while (generationAttempts < settings.maxGenerationAttempts() || removalAttempts < settings.maxRemovalAttempts()) {
+            boolean attemptedWork = generationAttempts + removalAttempts > 0;
+            if (attemptedWork && clock.getAsLong() - start >= settings.workBudgetNs()) {
+                break;
+            }
+            boolean mayGenerate = generationAttempts < settings.maxGenerationAttempts()
+                    && world.getResidentColumnCount() < settings.residentLimit();
+            var load = mayGenerate ? nextEligible(target, generationRetries, false) : null;
+            var unload = removalAttempts < settings.maxRemovalAttempts()
+                    ? nextEligible(outsideRetention, removalRetries, true) : null;
+            if (load == null && unload == null) {
+                break;
+            }
+            if (attemptedWork && clock.getAsLong() - start >= settings.workBudgetNs()) {
+                break;
+            }
+            if (unload != null && (load == null || preferRemoval)) {
+                tryRemove(unload);
+                preferRemoval = false;
+            } else {
+                tryGenerate(load);
+                preferRemoval = true;
+            }
+        }
+    }
+
+    private ChunkColumnPos nextEligible(List<ChunkColumnPos> positions, Map<ChunkColumnPos, Long> retries,
+                                        boolean mustBeResident) {
+        for (ChunkColumnPos pos : positions) {
+            Long retry = retries.get(pos);
+            if ((retry == null || updateNumber - retry >= 0) && world.isColumnResident(pos) == mustBeResident) {
+                return pos;
+            }
+        }
+        return null;
+    }
+
+    private void tryGenerate(ChunkColumnPos pos) {
+        generationAttempts++;
+        Operation operation = Operation.GENERATE;
+        try {
+            List<Chunk> data = generateColumn.apply(pos);
+            operation = Operation.INSTALL;
+            world.installColumn(pos, data);
+        } catch (RuntimeException failure) {
+            if (world.isColumnResident(pos)) {
+                throw failure;
+            }
+            generationFailures++;
+            lastFailure = new Failure(operation, pos, failure);
+            generationRetries.put(pos, updateNumber + RETRY_INTERVAL);
+            return;
+        }
+        generationRetries.remove(pos);
+        generated++;
+        peakResident = Math.max(peakResident, world.getResidentColumnCount());
+    }
+
+    private void tryRemove(ChunkColumnPos pos) {
+        removalAttempts++;
+        try {
+            if (!removeColumn.test(pos)) {
+                throw new IllegalStateException("The resident column could not be removed");
+            }
+        } catch (RuntimeException failure) {
+            if (!world.isColumnResident(pos)) {
+                throw failure;
+            }
+            removalFailures++;
+            lastFailure = new Failure(Operation.REMOVE, pos, failure);
+            removalRetries.put(pos, updateNumber + RETRY_INTERVAL);
+            return;
+        }
+        removalRetries.remove(pos);
+        removed.add(pos);
+    }
+
+    /** Immutable snapshot of removed positions from the latest update, in removal order. */
+    public List<ChunkColumnPos> removedColumns() {
+        return List.copyOf(removed);
+    }
+
+    /** Latest recoverable failure in the current update, or null. JVM errors propagate. */
+    public Failure lastFailure() {
+        return lastFailure;
+    }
+
+    /** Computes a snapshot on demand. Readiness refers to resident terrain. */
+    public StreamingStatistics statistics() {
+        int missing = 0;
+        boolean safetyReady = focus != null;
+        for (ChunkColumnPos pos : target) {
+            if (!world.isColumnResident(pos)) {
+                missing++;
+                if (distance(pos) <= settings.safetyRadius()) {
+                    safetyReady = false;
+                }
+            }
+        }
+        return new StreamingStatistics(focus, target.size(), world.getResidentColumnCount(), missing,
+                outsideRetention.size() - removed.size(), focus != null && world.isColumnResident(focus), safetyReady,
+                generationAttempts, generated, generationFailures, removalAttempts, removed.size(), removalFailures,
+                workDuration, peakResident, world.getRetainedEditCount());
+    }
+}
