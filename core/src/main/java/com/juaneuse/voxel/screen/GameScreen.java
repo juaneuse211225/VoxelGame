@@ -102,8 +102,8 @@ final class GameScreen extends ScreenAdapter {
 
         boolean active = !paused && !leaving;
         boolean relocating = controller.respawnPending();
-        double focusX = relocating ? World.INFINITE_SPAWN_CENTER : player.x();
-        double focusZ = relocating ? World.INFINITE_SPAWN_CENTER : player.z();
+        double focusX = relocating ? controller.respawnFocusX() : player.x();
+        double focusZ = relocating ? controller.respawnFocusZ() : player.z();
         workBudget.beginFrame();
         long streamingBudget = active && world.streaming() != null
                 && workBudget.streamFirst(world.safetyReadyAt(focusX, focusZ), worldRenderer.hasPendingMeshes(), relocating)
@@ -114,7 +114,7 @@ final class GameScreen extends ScreenAdapter {
         if (active && relocating) {
             if (touch != null) touch.reset();
             try {
-                if (controller.tryRespawn()) {
+                if (controller.tryRespawn(skipInput ? 0 : delta)) {
                     waitForMovementRelease = !android;
                     pauseMenu.notice("");
                     camera.follow(player);
@@ -129,7 +129,7 @@ final class GameScreen extends ScreenAdapter {
         }
         workBudget.endGameplay();
         skipInput = false;
-        if (!relocating) {
+        if (!controller.respawnPending()) {
             focusX = player.x();
             focusZ = player.z();
         }

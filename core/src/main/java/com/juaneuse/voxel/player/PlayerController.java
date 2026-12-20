@@ -2,6 +2,7 @@ package com.juaneuse.voxel.player;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.math.Vector3;
 import com.juaneuse.voxel.core.GameConfig;
 import com.juaneuse.voxel.engine.physics.Aabb;
 import com.juaneuse.voxel.world.World;
@@ -10,11 +11,14 @@ public final class PlayerController {
     private static final double STEP = 1.0 / 60;
     private static final int MAX_STEPS = 8;
     private static final double RESPAWN_Y = -8;
+    private static final double RESPAWN_STALL_SECONDS = 5;
 
     private double accumulator;
     private boolean jumpPending;
     private boolean respawnPending;
-    private int respawnFrames;
+    private int fewestMissing = Integer.MAX_VALUE;
+    private double stalledSeconds;
+    private Vector3 respawnTarget;
     private final Player player;
     private final World world;
 
@@ -85,21 +89,54 @@ public final class PlayerController {
         return respawnPending;
     }
 
-    /** Called once per active frame after the destination has received its streaming turn. */
-    public boolean tryRespawn() {
+    public double respawnFocusX() {
+        return respawnTarget == null ? World.INFINITE_SPAWN_CENTER : respawnTarget.x;
+    }
+
+    public double respawnFocusZ() {
+        return respawnTarget == null ? World.INFINITE_SPAWN_CENTER : respawnTarget.z;
+    }
+
+    /** Called only on active frames. The caller excludes paused time from activeSeconds. */
+    public boolean tryRespawn(double activeSeconds) {
         if (!respawnPending) return false;
-        if (!world.spawnRegionReady()) {
-            if (++respawnFrames >= 240) {
-                respawnFrames = 0;
+        int missing = world.missingSafetyAt(respawnFocusX(), respawnFocusZ());
+        if (missing > 0) {
+            if (fewestMissing != Integer.MAX_VALUE && missing < fewestMissing) {
+                stalledSeconds = 0;
+            } else {
+                stalledSeconds += Math.max(activeSeconds, 0);
+            }
+            fewestMissing = Math.min(fewestMissing, missing);
+            if (stalledSeconds >= RESPAWN_STALL_SECONDS) {
+                resetRespawnSearch();
                 throw new IllegalStateException("No se pudo preparar el terreno de reaparición.");
             }
             return false;
         }
-        respawn();
+        if (respawnTarget == null) {
+            respawnTarget = world.findRespawnCandidate();
+            if (!world.safetyReadyAt(respawnTarget.x, respawnTarget.z)) {
+                fewestMissing = Integer.MAX_VALUE;
+                stalledSeconds = 0;
+                return false;
+            }
+        }
+        if (!world.safeInfiniteSpawn(respawnTarget.x, (int) respawnTarget.y, respawnTarget.z)) {
+            resetRespawnSearch();
+            throw new IllegalStateException("La posición de reaparición ya no es segura.");
+        }
+        player.reset(respawnTarget.x, respawnTarget.y, respawnTarget.z);
         respawnPending = false;
-        respawnFrames = 0;
+        resetRespawnSearch();
         resetInput();
         return true;
+    }
+
+    private void resetRespawnSearch() {
+        respawnTarget = null;
+        fewestMissing = Integer.MAX_VALUE;
+        stalledSeconds = 0;
     }
 
     private static double boundedDisplacement(double position, double speed, long min, long max) {

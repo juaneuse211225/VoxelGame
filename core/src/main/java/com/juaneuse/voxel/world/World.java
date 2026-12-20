@@ -167,8 +167,19 @@ public class World {
 	public boolean safetyReadyAt(double x, double z) {
 		if (streaming == null) return true;
 		var focus = streaming.focus();
+		return focusMatches(x, z, focus) && streaming.safetyReady();
+	}
+
+	public int missingSafetyAt(double x, double z) {
+		var focus = streaming.focus();
+		if (focusMatches(x, z, focus)) return streaming.missingSafetyColumns();
+		int diameter = 2 * streaming.settings().safetyRadius() + 1;
+		return diameter * diameter;
+	}
+
+	private static boolean focusMatches(double x, double z, ChunkColumnPos focus) {
 		return focus != null && focus.x() == ChunkCoordinates.chunk((int) Math.floor(x))
-				&& focus.z() == ChunkCoordinates.chunk((int) Math.floor(z)) && streaming.safetyReady();
+				&& focus.z() == ChunkCoordinates.chunk((int) Math.floor(z));
 	}
 
 	/** Tests all columns touched by the half-open body, even while it is above/below the terrain. */
@@ -188,21 +199,57 @@ public class World {
 		if (!spawnRegionReady()) {
 			throw new IllegalStateException("La zona de aparición aún no está disponible.");
 		}
-		// Stay in the origin column so initial mesh and respawn safety regions share the same focus.
+		var spawn = infiniteSpawnInColumn(0, 0);
+		if (spawn != null) return spawn;
+		throw new IllegalStateException("No hay una posición segura en la columna de aparición.");
+	}
+
+	/** Search the resident origin safety square, without widening the generation area. */
+	public Vector3 findRespawnCandidate() {
+		var origin = findRespawnCandidateInColumn(0, 0);
+		if (origin != null) return origin;
+
+		int radius = streaming.settings().safetyRadius();
+		for (int ring = 1; ring <= radius; ring++) {
+			for (int z = -ring; z <= ring; z++) {
+				for (int x = -ring; x <= ring; x++) {
+					if (Math.max(Math.abs(x), Math.abs(z)) != ring) continue;
+					var spawn = findRespawnCandidateInColumn(x, z);
+					if (spawn != null) return spawn;
+				}
+			}
+		}
+		throw new IllegalStateException("No hay una posición segura en la zona de reaparición.");
+	}
+
+	private Vector3 findRespawnCandidateInColumn(int cx, int cz) {
+		int x = ChunkCoordinates.global(cx, 0);
+		int z = ChunkCoordinates.global(cz, 0);
+		return blocks.sample(x, 0, z) == VoxelAccess.UNAVAILABLE ? null : infiniteSpawnInColumn(x, z);
+	}
+
+	private Vector3 infiniteSpawnInColumn(int startX, int startZ) {
 		for (int radius = 0; radius < ChunkCoordinates.SIZE; radius++) {
 			for (int z = 0; z <= radius; z++) {
 				for (int x = 0; x <= radius; x++) {
 					if (Math.max(x, z) != radius) continue;
+					int bx = startX + x;
+					int bz = startZ + z;
 					for (int y = settings.height() - (int) Math.ceil(GameConfig.PLAYER_HEIGHT); y >= 1; y--) {
-						if (blocks.sample(x, y - 1, z) > VoxelAccess.AIR_ID
-								&& clearInfiniteSpawn(x + .5, y, z + .5)) {
-							return new Vector3(x + .5f, y, z + .5f);
+						if (safeInfiniteSpawn(bx + .5, y, bz + .5)) {
+							return new Vector3(bx + .5f, y, bz + .5f);
 						}
 					}
 				}
 			}
 		}
-		throw new IllegalStateException("No hay una posición segura en la columna de aparición.");
+		return null;
+	}
+
+	public boolean safeInfiniteSpawn(double x, int y, double z) {
+		return y >= 1 && y + GameConfig.PLAYER_HEIGHT <= settings.height()
+				&& blocks.sample((int) Math.floor(x), y - 1, (int) Math.floor(z)) > VoxelAccess.AIR_ID
+				&& clearInfiniteSpawn(x, y, z);
 	}
 
 	private boolean clearInfiniteSpawn(double x, int y, double z) {

@@ -43,16 +43,16 @@ class InfinitePlayerTest {
         var control = new PlayerController(player, world);
         control.update(10, 0, 1, 0, true);
         assertThat(control.respawnPending()).isTrue();
-        assertThat(control.tryRespawn()).isFalse();
+        assertThat(control.tryRespawn(1.0 / 60)).isFalse();
         double x = player.x(), y = player.y();
         control.update(10, 0, 1, 0, true);
         assertThat(player.x()).isEqualTo(x);
         assertThat(player.y()).isEqualTo(y);
 
         world.streaming().update(.5, .5);
-        assertThat(control.tryRespawn()).isFalse();
+        assertThat(control.tryRespawn(1.0 / 60)).isFalse();
         prepareSafety(world, .5, .5);
-        assertThat(control.tryRespawn()).isTrue();
+        assertThat(control.tryRespawn(1.0 / 60)).isTrue();
         assertThat(player.x()).isEqualTo(.5);
         assertThat(player.y()).isEqualTo(12);
         assertThat(world.bodyAvailable(player.bounds())).isTrue();
@@ -62,20 +62,75 @@ class InfinitePlayerTest {
         assertThat(player.isGrounded()).isTrue();
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {30, 60, 144})
+    void timesOutOnlyAfterFiveActiveSecondsWithoutProgress(int fps) {
+        var world = flat(64);
+        var control = fallingAtDistantFocus(world);
+        for (int i = 0; i < fps * 4; i++) assertThat(control.tryRespawn(1.0 / fps)).isFalse();
+        // Paused frames contribute no elapsed time.
+        for (int i = 0; i < fps * 10; i++) assertThat(control.tryRespawn(0)).isFalse();
+        int elapsedFrames = fps * 4;
+        while (elapsedFrames < fps * 5 + 2) {
+            elapsedFrames++;
+            try {
+                assertThat(control.tryRespawn(1.0 / fps)).isFalse();
+            } catch (IllegalStateException failure) {
+                assertThat(failure).hasMessageContaining("preparar");
+                assertThat(elapsedFrames).isBetween(fps * 5, fps * 5 + 1);
+                assertThat(control.respawnPending()).isTrue();
+                return;
+            }
+        }
+        throw new AssertionError("Relocation stall did not expire");
+    }
+
     @Test
-    void failsSafelyWhenTheDestinationCannotProvideHeadroomOrTimesOut() {
-        var world = flat(1);
-        prepareSafety(world, -160, -160);
-        var player = new Player(-160, -9, -160);
-        var control = new PlayerController(player, world);
-        control.update(1, 0, 0, 0, false);
-        for (int i = 0; i < 239; i++) assertThat(control.tryRespawn()).isFalse();
-        assertThatThrownBy(control::tryRespawn).hasMessageContaining("preparar");
-        assertThat(player.x()).isEqualTo(-160);
+    void slowSafetyProgressRestartsTheStallWindow() {
+        var world = flat(64);
+        var control = fallingAtDistantFocus(world);
+        assertThat(control.tryRespawn(4)).isFalse();
+        world.streaming().update(.5, .5);
+        assertThat(control.tryRespawn(4)).isFalse();
         prepareSafety(world, .5, .5);
-        assertThatThrownBy(control::tryRespawn).hasMessageContaining("segura");
+        assertThat(control.tryRespawn(1)).isTrue();
+    }
+
+    @Test
+    void findsNeighborAfterOriginWasClearedAndWaitsForTheNewSafetySquare() {
+        var world = flat(64);
+        var control = fallingAtDistantFocus(world);
+        prepareSafety(world, .5, .5);
+        for (int z = 0; z < 16; z++) {
+            for (int x = 0; x < 16; x++) {
+                for (int y = 0; y < 12; y++) world.getVoxelWorld().setBlockId(x, y, z, (byte) 0);
+            }
+        }
+        assertThat(control.tryRespawn(1)).isFalse();
+        double x = control.respawnFocusX(), z = control.respawnFocusZ();
+        assertThat(x).isNegative();
+        assertThat(z).isNegative();
+        assertThat(world.safetyReadyAt(x, z)).isFalse();
+        prepareSafety(world, x, z);
+        assertThat(control.tryRespawn(1)).isTrue();
+        assertThat(world.safeInfiniteSpawn(x, 12, z)).isTrue();
+    }
+
+    @Test
+    void failsSafelyWhenNoResidentDestinationProvidesHeadroom() {
+        var world = flat(1);
+        var control = fallingAtDistantFocus(world);
+        prepareSafety(world, .5, .5);
+        assertThatThrownBy(() -> control.tryRespawn(1)).hasMessageContaining("segura");
         assertThat(control.respawnPending()).isTrue();
-        assertThat(player.x()).isEqualTo(-160);
+    }
+
+    private static PlayerController fallingAtDistantFocus(World world) {
+        prepareSafety(world, -160, -160);
+        var control = new PlayerController(new Player(-160, -9, -160), world);
+        control.update(1, 0, 0, 0, false);
+        assertThat(control.respawnPending()).isTrue();
+        return control;
     }
 
     private static World flat(int height) {
