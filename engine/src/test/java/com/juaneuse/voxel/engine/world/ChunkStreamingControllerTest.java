@@ -83,6 +83,21 @@ class ChunkStreamingControllerTest {
     }
 
     @Test
+    void settledFocusRemainsIdleAndNoticesAnExternalResidencyChangeWithUnchangedCount() {
+        var world = new InfiniteVoxelWorld();
+        var controller = empty(world, new StreamingSettings(0, 0, 0, 1, 1, 100));
+        for (int frame = 0; frame < 6; frame++) controller.update(0, 0);
+        assertThat(controller.statistics().generationAttempts()).isZero();
+        assertThat(controller.statistics().removalAttempts()).isZero();
+        assertThat(world.removeColumn(pos(0))).isTrue();
+        world.installColumn(pos(1), List.of());
+        controller.update(0, 0);
+        assertThat(controller.removedColumns()).containsExactly(pos(1));
+        assertThat(controller.statistics().targetReady()).isTrue();
+        assertThat(controller.statistics().residentColumns()).isOne();
+    }
+
+    @Test
     void referenceTargetLoads81ColumnsAndRetainsTheMarginOnBoundaryOscillation() {
         var world = new InfiniteVoxelWorld();
         var controller = empty(world, StreamingSettings.DEFAULT);

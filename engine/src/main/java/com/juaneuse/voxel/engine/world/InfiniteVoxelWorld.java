@@ -19,6 +19,7 @@ public final class InfiniteVoxelWorld implements VoxelWorld, ChunkedVoxelAccess 
     public static final int DEFAULT_HEIGHT = 64;
 
     private final VoxelBounds bounds;
+    private long columnRevision;
     private final int height;
     private final int slotsPerColumn;
     private final Map<ChunkColumnPos, ChunkColumn> columns = new LinkedHashMap<>();
@@ -98,6 +99,7 @@ public final class InfiniteVoxelWorld implements VoxelWorld, ChunkedVoxelAccess 
         ChunkColumn column = new ChunkColumn(position, height, chunks);
         edits.restore(column);
         columns.put(position, column);
+        columnRevision++;
         for (Chunk data : column.chunks()) {
             if (!data.isEmpty()) {
                 markDirty(data.position());
@@ -116,6 +118,7 @@ public final class InfiniteVoxelWorld implements VoxelWorld, ChunkedVoxelAccess 
         if (column == null) {
             return false;
         }
+        columnRevision++;
         if (lastColumn == column) {
             lastColumn = null;
         }
@@ -138,6 +141,11 @@ public final class InfiniteVoxelWorld implements VoxelWorld, ChunkedVoxelAccess 
         }
         ChunkColumn column = findColumn(position.x(), position.z());
         return column == null ? null : column.residency();
+    }
+
+    /** Changes whenever a column becomes available or unavailable on the world thread. */
+    long columnRevision() {
+        return columnRevision;
     }
 
     public int getResidentColumnCount() {

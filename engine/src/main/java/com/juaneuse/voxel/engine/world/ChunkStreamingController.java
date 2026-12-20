@@ -37,6 +37,8 @@ public final class ChunkStreamingController {
             .thenComparingInt(ChunkColumnPos::x).thenComparingInt(ChunkColumnPos::z);
     private ChunkColumnPos focus;
     private boolean preferRemoval;
+    private boolean settled;
+    private long settledRevision;
     private long updateNumber;
     private int generationAttempts, generated, generationFailures;
     private int removalAttempts, removalFailures;
@@ -93,13 +95,22 @@ public final class ChunkStreamingController {
             if (focus == null || focus.x() != cx || focus.z() != cz) {
                 focus = new ChunkColumnPos(cx, cz);
                 rebuildTarget();
+                settled = false;
             }
+            if (settled && settledRevision == world.columnRevision()) return;
+            settled = false;
             collectRemovals();
             generationRetries.keySet().removeIf(pos -> distance(pos) > settings.loadRadius()
                     || world.isColumnResident(pos));
             removalRetries.keySet().removeIf(pos -> distance(pos) <= settings.retentionRadius()
                     || !world.isColumnResident(pos));
             stream(start, Math.min(settings.workBudgetNs(), budgetNs));
+            if (generationAttempts == 0 && removalAttempts == 0 && outsideRetention.isEmpty()
+                    && generationRetries.isEmpty() && removalRetries.isEmpty()) {
+                // With no removals and no retries, only skip if all target data is present.
+                settled = target.stream().allMatch(world::isColumnResident);
+                settledRevision = world.columnRevision();
+            }
         } finally {
             workDuration = clock.getAsLong() - start;
         }
@@ -255,6 +266,16 @@ public final class ChunkStreamingController {
             if (!world.isColumnResident(position)) return false;
         }
         return true;
+    }
+
+    /** Number of unavailable columns in the current focus's clipped safety square. */
+    public int missingSafetyColumns() {
+        int missing = 0;
+        for (var position : target) {
+            if (distance(position) > settings.safetyRadius()) break;
+            if (!world.isColumnResident(position)) missing++;
+        }
+        return missing;
     }
 
     public StreamingStatistics statistics() {
