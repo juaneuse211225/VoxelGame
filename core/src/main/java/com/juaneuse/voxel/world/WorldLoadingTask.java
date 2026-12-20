@@ -70,14 +70,31 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
             switch (current) {
                 case PREPARE -> {
                     world = new World(settings, false);
-                    generator = new TerrainGenerator(settings.terrain());
-                    columns = world.generationUnits();
+                    if (world.streaming() == null) {
+                        generator = new TerrainGenerator(settings.terrain());
+                        columns = world.generationUnits();
+                    } else {
+                        int diameter = 2 * world.streaming().settings().loadRadius() + 1;
+                        columns = diameter * diameter;
+                    }
                     stage = Stage.TERRAIN;
                 }
                 case TERRAIN -> {
-                    for (int i = 0; i < columnsPerFrame && generated < columns && hasTime(start, i); i++) {
-                        world.generate(generated, generator);
-                        generated++;
+                    if (world.streaming() == null) {
+                        for (int i = 0; i < columnsPerFrame && generated < columns && hasTime(start, i); i++) {
+                            world.generate(generated, generator);
+                            generated++;
+                        }
+                    } else {
+                        // One bounded streaming update per loading frame. At the origin the target is never clipped.
+                        var streaming = world.streaming();
+                        streaming.update(World.INFINITE_SPAWN_CENTER, World.INFINITE_SPAWN_CENTER, budgetNs);
+                        var failure = streaming.lastFailure();
+                        if (failure != null) {
+                            throw new IllegalStateException("No se pudo generar el terreno inicial.", failure.cause());
+                        }
+                        var stats = streaming.statistics();
+                        generated = stats.targetColumns() - stats.missingTargetColumns();
                     }
                     if (generated == columns) {
                         generator = null;
@@ -91,6 +108,7 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
                 case GRAPHICS -> {
                     prepareMeshWork();
                     meshes = createMeshes.apply(world);
+                    if (world.streaming() != null) meshes.prepare(world.streaming().focus());
                     stage = Stage.MESHES;
                 }
                 case MESHES -> {
@@ -131,11 +149,12 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
         // Include an emergency foothold if spawn validation had to create one.
         voxels.forEachDirtyChunk(dirty::put);
         voxels.forEachAllocatedChunk(position -> {
+            if (!world.rendersInitially(position)) return;
             Long revision = dirty.remove(position);
             pending.add(new PendingMesh(position, revision == null ? 0L : revision));
         });
         // Unallocated finite slots are known empty and have no initial mesh to build.
-        dirty.forEach(voxels::acknowledgeChunk);
+        if (world.streaming() == null) dirty.forEach(voxels::acknowledgeChunk);
     }
 
     private boolean hasTime(long start, int attempts) {

@@ -31,7 +31,8 @@ final class LoadingScreen extends MenuScreen {
         super(game);
         this.draft = draft;
         try {
-            task = new WorldLoadingTask<>(settings, world -> new WorldRenderer(world.renderAccess(), settings.seed()),
+            task = new WorldLoadingTask<>(settings, world -> world.streaming() == null ? new WorldRenderer(world.renderAccess(), settings.seed())
+                            : new WorldRenderer(world.streaming(), settings.seed()),
                     (world, renderer, spawn) -> new GameScreen(game, settings, world, renderer, spawn),
                     GameConfig.LOAD_COLUMNS_PER_FRAME, GameConfig.LOAD_MESHES_PER_FRAME,
                     GameConfig.LOAD_BUDGET_NS, System::nanoTime);
