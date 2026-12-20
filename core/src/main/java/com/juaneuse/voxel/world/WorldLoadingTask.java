@@ -9,6 +9,7 @@ import java.util.function.LongSupplier;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 import com.juaneuse.voxel.engine.terrain.TerrainGenerator;
+import com.juaneuse.voxel.engine.world.ChunkColumnPos;
 import com.juaneuse.voxel.engine.world.ChunkPos;
 import com.juaneuse.voxel.rendering.GraphicsDisposal;
 
@@ -17,6 +18,7 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
     public enum Stage { PREPARE, TERRAIN, SPAWN, GRAPHICS, MESHES, SESSION, READY, TRANSFERRED, DISPOSED }
 
     public interface InitialMeshes extends Disposable {
+        default void prepare(ChunkColumnPos focus) {}
         void build(ChunkPos position);
     }
 

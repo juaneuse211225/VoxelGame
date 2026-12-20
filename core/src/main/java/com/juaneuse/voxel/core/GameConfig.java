@@ -34,6 +34,8 @@ public final class GameConfig {
 	public static final float PLAYER_SPEED = 5f;
 	public static final float MOUSE_SENSITIVITY = 0.15f;
 	public static final boolean CHUNK_FRUSTUM_CULLING = true;
+	public static final int INFINITE_RENDER_RADIUS = 3;
+	public static final long GAMEPLAY_WORLD_BUDGET_NS = 4_000_000L;
 	public static final boolean ANDROID_DEBUG_OVERLAY = false;
 	public static final int MAX_MESH_REBUILDS_PER_FRAME = 2;
 	public static final long MESH_REBUILD_BUDGET_NS = 4_000_000L;

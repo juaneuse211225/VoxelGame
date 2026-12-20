@@ -1,6 +1,8 @@
 package com.juaneuse.voxel.rendering;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -8,13 +10,14 @@ import java.util.function.LongSupplier;
 import java.util.function.ObjLongConsumer;
 import java.util.function.Predicate;
 
+import com.juaneuse.voxel.engine.world.ChunkColumnPos;
 import com.juaneuse.voxel.engine.world.ChunkPos;
 import com.juaneuse.voxel.engine.world.DirtyChunkAccess;
 
 import static com.juaneuse.voxel.engine.world.ChunkCoordinates.SIZE;
 import static com.juaneuse.voxel.engine.world.ChunkCoordinates.global;
 
-/** Schedules authoritative world entries. Only failed entries need additional state here. */
+/** Schedules dirty revisions and first builds within the same frame budget. */
 final class ChunkRebuildQueue {
     private static final int INITIAL_RETRY_FRAMES = 15;
     private static final int MAX_RETRY_FRAMES = 120;
@@ -24,9 +27,10 @@ final class ChunkRebuildQueue {
     private final int maxAttempts;
     private final long budgetNs;
     private final LongSupplier clock;
-    private final Consumer<ChunkPos> rebuild;
+    private final Rebuild rebuild;
     private final BiConsumer<ChunkPos, Throwable> reportFailure;
     private final Map<ChunkPos, Retry> retries = new HashMap<>();
+    private final List<ChunkPos> attempted = new ArrayList<>();
     private final ObjLongConsumer<ChunkPos> select = this::consider;
     private long frame;
     private int attemptsSinceOldest;
@@ -38,13 +42,27 @@ final class ChunkRebuildQueue {
     private long selectedRevision;
     private int attempts;
     private int successes;
+    private int failures;
     private long elapsedNs;
 
     private record Retry(long revision, long nextFrame, int delay) {
     }
 
+    @FunctionalInterface
+    interface Rebuild {
+        boolean run(ChunkPos position, long revision);
+    }
+
     ChunkRebuildQueue(DirtyChunkAccess world, int maxAttempts, long budgetNs, LongSupplier clock,
                       Consumer<ChunkPos> rebuild, BiConsumer<ChunkPos, Throwable> reportFailure) {
+        this(world, maxAttempts, budgetNs, clock, (position, revision) -> {
+            rebuild.accept(position);
+            return true;
+        }, reportFailure);
+    }
+
+    ChunkRebuildQueue(DirtyChunkAccess world, int maxAttempts, long budgetNs, LongSupplier clock,
+                      Rebuild rebuild, BiConsumer<ChunkPos, Throwable> reportFailure) {
         if (maxAttempts < 1 || budgetNs < 1) {
             throw new IllegalArgumentException("Mesh rebuild limits must be positive");
         }
@@ -57,39 +75,49 @@ final class ChunkRebuildQueue {
     }
 
     void runFrame(double x, double y, double z, Predicate<ChunkPos> visible) {
+        runFrame(x, y, z, visible, budgetNs);
+    }
+
+    void runFrame(double x, double y, double z, Predicate<ChunkPos> visible, long availableNs) {
+        long limit = Math.min(budgetNs, availableNs);
         frame++;
         attempts = 0;
         successes = 0;
+        failures = 0;
+        attempted.clear();
         elapsedNs = 0;
         if (!retries.isEmpty()) {
             retries.keySet().removeIf(position -> world.dirtyRevision(position) == 0);
         }
-        if (world.getDirtyChunkCount() == 0) {
+        long start = clock.getAsLong();
+        if (limit <= 0 || world.getDirtyChunkCount() == 0) {
             return;
         }
         playerX = x;
         playerY = y;
         playerZ = z;
         this.visible = visible;
-        long start = clock.getAsLong();
-        while (attempts < maxAttempts && world.getDirtyChunkCount() > 0) {
-            if (attempts > 0 && clock.getAsLong() - start >= budgetNs) {
+        while (attempts < maxAttempts) {
+            if (attempts > 0 && clock.getAsLong() - start >= limit) {
                 break;
             }
             selected = null;
             world.forEachDirtyChunk(select);
-            if (selected == null || (attempts > 0 && clock.getAsLong() - start >= budgetNs)) {
+            if (selected == null || (attempts > 0 && clock.getAsLong() - start >= limit)) {
                 break;
             }
 
             attempts++;
+            attempted.add(selected);
             attemptsSinceOldest = preferOldest() ? 0 : attemptsSinceOldest + 1;
             try {
-                rebuild.accept(selected);
-                world.acknowledgeChunk(selected, selectedRevision);
+                if (rebuild.run(selected, selectedRevision)) {
+                    world.acknowledgeChunk(selected, selectedRevision);
+                    successes++;
+                }
                 retries.remove(selected);
-                successes++;
             } catch (RuntimeException | OutOfMemoryError failure) {
+                failures++;
                 Retry previous = retries.get(selected);
                 int delay = previous == null || previous.revision != selectedRevision
                         ? INITIAL_RETRY_FRAMES : Math.min(previous.delay * 2, MAX_RETRY_FRAMES);
@@ -109,7 +137,7 @@ final class ChunkRebuildQueue {
     }
 
     private void consider(ChunkPos position, long revision) {
-        if (preferOldest() && selected != null) {
+        if ((preferOldest() && selected != null) || attempted.contains(position)) {
             return;
         }
         Retry retry = retries.get(position);
@@ -158,6 +186,16 @@ final class ChunkRebuildQueue {
 
     int attempts() { return attempts; }
     int successes() { return successes; }
-    int failures() { return attempts - successes; }
+    int failures() { return failures; }
+    void discard(ChunkPos position) { retries.remove(position); }
+
+    void discardColumns(List<ChunkColumnPos> columns) {
+        if (retries.isEmpty()) {
+            return;
+        }
+        for (var column : columns) {
+            retries.keySet().removeIf(position -> position.x() == column.x() && position.z() == column.z());
+        }
+    }
     long elapsedNs() { return elapsedNs; }
 }

@@ -2,6 +2,7 @@ package com.juaneuse.voxel.rendering;
 
 import com.juaneuse.voxel.engine.world.ChunkCoordinates;
 import com.juaneuse.voxel.engine.world.ChunkedVoxelAccess;
+import com.juaneuse.voxel.engine.world.StreamingStatistics;
 
 /** Renderer-owned counters for one frame, plus an interval sample of JVM heap usage. */
 public final class RenderStatistics {
@@ -9,19 +10,35 @@ public final class RenderStatistics {
     private static final Runtime RUNTIME = Runtime.getRuntime();
 
     final Long worldSeed;
+    String worldName = "Stratawild";
+    StreamingStatistics streaming;
+    long streamingNs, cleanupNs;
+    int nonEmptyChunks;
     int fps;
     float frameSeconds;
     double playerX, playerY, playerZ;
     int chunkX, chunkY, chunkZ;
     int totalSlots, allocatedChunks, activeMeshes, submittedMeshes, culledMeshes, pendingChunks;
     int rebuildAttempts, rebuiltChunks, rebuildFailures;
-    long rebuildNs, submittedVertices, submittedTriangles;
+    long rebuildNs, residencyNs, submittedVertices, submittedTriangles;
+    long removedMeshes, totalRemovedMeshes;
     long heapUsedBytes, heapCommittedBytes;
     private boolean sampledHeap;
     private long lastHeapSample;
 
     RenderStatistics(Long worldSeed) {
         this.worldSeed = worldSeed;
+    }
+
+    public void setWorldName(String worldName) {
+        this.worldName = worldName;
+    }
+
+    void recordStreaming(StreamingStatistics streaming, long elapsedNs, long mandatoryNs) {
+        this.streaming = streaming;
+        streamingNs = elapsedNs;
+        cleanupNs = mandatoryNs;
+        residencyNs = elapsedNs + mandatoryNs;
     }
 
     void beginFrame(float duration, int fps, double x, double y, double z) {
@@ -37,13 +54,21 @@ public final class RenderStatistics {
         culledMeshes = 0;
         submittedVertices = 0;
         submittedTriangles = 0;
+        residencyNs = 0;
+        streamingNs = cleanupNs = 0;
+        removedMeshes = 0;
     }
 
     void recordWorld(ChunkedVoxelAccess world, int meshCount, ChunkRebuildQueue rebuilds) {
+        recordWorld(world, meshCount, rebuilds, world.getDirtyChunkCount());
+    }
+
+    void recordWorld(ChunkedVoxelAccess world, int meshCount, ChunkRebuildQueue rebuilds, int pending) {
         totalSlots = world.getChunkCapacity();
         allocatedChunks = world.getAllocatedChunkCount();
         activeMeshes = meshCount;
-        pendingChunks = world.getDirtyChunkCount();
+        nonEmptyChunks = world.getNonEmptyChunkCount();
+        pendingChunks = pending;
         rebuildAttempts = rebuilds == null ? 0 : rebuilds.attempts();
         rebuiltChunks = rebuilds == null ? 0 : rebuilds.successes();
         rebuildFailures = rebuilds == null ? 0 : rebuilds.failures();

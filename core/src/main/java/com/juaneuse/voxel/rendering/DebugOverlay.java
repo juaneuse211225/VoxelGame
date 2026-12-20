@@ -50,20 +50,31 @@ public final class DebugOverlay implements Disposable {
     public void render(RenderStatistics stats) {
         long now = System.nanoTime();
         if (refresh || now - lastRefresh >= REFRESH_NS) {
+            var stream = stats.streaming;
+            String terrain = stream == null ? "" : String.format(Locale.ROOT,
+                    "Columns %d (peak %d) | Non-empty chunks %d | Safety %s\n"
+                            + "Pending load %d / unload %d | Session edits %d\n"
+                            + "Stream %.2f ms | Cleanup %.2f ms | World work %.2f ms\n",
+                    stream.residentColumns(), stream.peakResidentColumns(), stats.nonEmptyChunks,
+                    stream.safetyReady() ? "ready" : "pending", stream.missingTargetColumns(), stream.pendingRemovals(),
+                    stream.retainedEdits(), stats.streamingNs / 1e6, stats.cleanupNs / 1e6,
+                    (stats.residencyNs + stats.rebuildNs) / 1e6);
             String lines = String.format(Locale.ROOT, """
-                    Stratawild | %d FPS | Frame %.2f ms
+                    %s | %d FPS | Frame %.2f ms
                     Player %.1f, %.1f, %.1f | Chunk %d, %d, %d
                     Seed %s
-                    Chunk slots %d | Allocated %d | Meshes %d
+                    %sChunk slots %d | Allocated %d | Meshes %d
                     Submitted %d | Culled %d
                     Submitted vertices %d | Triangles %d
-                    Dirty %d | Attempts %d | Done %d | Failed %d
+                    Pending %d | Attempts %d | Done %d | Failed %d
+                    Removed meshes %d (total %d) | Residency %.2f ms
                     Rebuild %.2f ms | Java heap %.1f / %.1f MiB
-                    """, stats.fps, stats.frameSeconds * 1000.0, stats.playerX, stats.playerY, stats.playerZ,
+                    """, stats.worldName, stats.fps, stats.frameSeconds * 1000.0, stats.playerX, stats.playerY, stats.playerZ,
                     stats.chunkX, stats.chunkY, stats.chunkZ, stats.worldSeed == null ? "collision test" : stats.worldSeed,
-                    stats.totalSlots, stats.allocatedChunks, stats.activeMeshes, stats.submittedMeshes, stats.culledMeshes,
+                    terrain, stats.totalSlots, stats.allocatedChunks, stats.activeMeshes, stats.submittedMeshes, stats.culledMeshes,
                     stats.submittedVertices, stats.submittedTriangles, stats.pendingChunks, stats.rebuildAttempts,
-                    stats.rebuiltChunks, stats.rebuildFailures, stats.rebuildNs / 1_000_000.0,
+                    stats.rebuiltChunks, stats.rebuildFailures, stats.removedMeshes, stats.totalRemovedMeshes,
+                    stats.residencyNs / 1_000_000.0, stats.rebuildNs / 1_000_000.0,
                     stats.heapUsedBytes / MIB, stats.heapCommittedBytes / MIB);
             shadow.setText(lines, 9, height - 9);
             text.setText(lines, 8, height - 8);
