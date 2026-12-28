@@ -33,10 +33,12 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
     private final DirtyChunkAccess pending = new PendingWork();
     private final Consumer<ChunkPos> track = this::track;
     private ChunkColumnPos focus;
-    private CpuJobs jobs;
     private record Request(Object residency, long revision, CpuJobs.Handle<MeshData> handle) {}
     private final Map<ChunkPos, Request> requests = new LinkedHashMap<>();
-    void useJobs(CpuJobs jobs) { this.jobs = jobs; }
+    private CpuJobs.Scope scope;
+    void useJobs(CpuJobs.Scope scope) {
+        this.scope = scope;
+    }
     private ToIntFunction<ChunkPos> priority = position -> 1;
     void setJobPriority(ToIntFunction<ChunkPos> priority) { this.priority = priority; }
     private long captureNs;
@@ -44,11 +46,12 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
     int pendingCpu() { return requests.size(); }
     private boolean eligible(ChunkPos position, long revision) {
         var request = requests.get(position);
-        if (request == null) return jobs == null || jobs.available(CpuJobs.Kind.MESH);
+        if (request == null) return scope == null || scope.available(CpuJobs.Kind.MESH);
         return request.revision != revision || request.handle.ready();
     }
     private int meshCount;
-    private long retiredMeshes;
+    private long retiredMeshes, publications;
+    long publications() { return publications; }
     private long geometryNs, uploadNs, uploadFailures;
 
     private static final class Slot<M> {
@@ -73,6 +76,7 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
     void synchronize(ChunkColumnPos focus, Consumer<ChunkPos> discardRetry) {
         evict(focus, discardRetry);
         if (focus != null) world.forEachAllocatedChunk(track);
+        requests.forEach((position, request) -> request.handle.reprioritize(priority.applyAsInt(position)));
     }
 
     void evict(ChunkColumnPos focus, Consumer<ChunkPos> discardRetry) {
@@ -168,13 +172,13 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
     }
 
     boolean prefetch(ChunkPos position, long revision) {
-        if (jobs == null || requests.containsKey(position)) return true;
-        if (!jobs.available(CpuJobs.Kind.MESH)) return false;
+        if (scope == null || requests.containsKey(position)) return true;
+        if (!scope.available(CpuJobs.Kind.MESH)) return false;
         long start = System.nanoTime();
         Object residency = world.chunkResidency(position);
         var snapshot = new ChunkSnapshot(world, position);
         captureNs += System.nanoTime() - start;
-        var handle = jobs.submit(CpuJobs.Kind.MESH, priority.applyAsInt(position), snapshot::build);
+        var handle = scope.submit(CpuJobs.Kind.MESH, priority.applyAsInt(position), snapshot::build);
         if (handle == null) return false;
         requests.put(position, new Request(residency, revision, handle));
         return true;
@@ -194,7 +198,7 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
         try {
             long start = System.nanoTime();
             MeshData data;
-            if (jobs != null) {
+            if (scope != null) {
                 var request = requests.get(position);
                 if (request != null && (request.residency != residency || request.revision != revision)) {
                     request.handle.cancel();
@@ -228,6 +232,7 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
                     && world.dirtyRevision(position) == revision;
             if (current) {
                 publish(position, previous, residency, replacement);
+                publications++;
             }
         } catch (RuntimeException | Error failure) {
             GraphicsDisposal.release(failure, replacement);
@@ -309,7 +314,7 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
 
     int meshCount() { return meshCount; }
     long retiredMeshes() { return retiredMeshes; }
-    long geometryNs() { return geometryNs; }
+    long geometryNs() { return scope == null ? geometryNs : scope.meshNs(); }
     long uploadNs() { return uploadNs; }
     long uploadFailures() { return uploadFailures; }
 

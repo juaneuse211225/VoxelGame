@@ -38,6 +38,8 @@ public final class ChunkStreamingController {
             .thenComparingInt(ChunkColumnPos::x).thenComparingInt(ChunkColumnPos::z);
     private ChunkColumnPos focus;
     private CpuJobs jobs;
+    private CpuJobs.Scope scope;
+    public CpuJobs.Scope jobScope() { return scope; }
     private boolean closed;
     private final Map<ChunkColumnPos, CpuJobs.Handle<List<Chunk>>> pending = new HashMap<>();
 
@@ -45,6 +47,7 @@ public final class ChunkStreamingController {
     public void useJobs(CpuJobs jobs) {
         if (focus != null || closed) throw new IllegalStateException("Streaming already started or closed");
         this.jobs = jobs;
+        scope = jobs == null ? null : jobs.newScope();
     }
     public CpuJobs jobs() { return jobs; }
     public int pendingGeneration() { return pending.size(); }
@@ -57,9 +60,14 @@ public final class ChunkStreamingController {
     private boolean settled;
     private long settledRevision;
     private long updateNumber;
-    private int generationAttempts, generated, generationFailures;
+    private int accepted, generationAttempts, completed, generated, generationFailures;
+    private int installs, installFailures, cancellations;
+    private long installationNs, synchronousGenerationNs;
     private int removalAttempts, removalFailures;
     private int peakResident;
+    private long totalInstallations;
+    public long totalInstallations() { return totalInstallations; }
+
     private long workDuration;
     private Failure lastFailure;
 
@@ -107,6 +115,7 @@ public final class ChunkStreamingController {
         long start = clock.getAsLong();
         updateNumber++;
         generationAttempts = generated = generationFailures = removalAttempts = removalFailures = 0;
+        accepted = completed = installs = installFailures = cancellations = 0;
         lastFailure = null;
         removed.clear();
         try {
@@ -114,7 +123,11 @@ public final class ChunkStreamingController {
                 focus = new ChunkColumnPos(cx, cz);
                 rebuildTarget();
                 pending.entrySet().removeIf(entry -> {
-                    if (distance(entry.getKey()) <= settings.loadRadius()) return false;
+                    if (distance(entry.getKey()) <= settings.loadRadius()) {
+                        entry.getValue().reprioritize(priority(entry.getKey()));
+                        return false;
+                    }
+                    cancellations++;
                     entry.getValue().cancel();
                     return true;
                 });
@@ -133,10 +146,9 @@ public final class ChunkStreamingController {
                     var request = pending.get(position);
                     if (request == null || !request.ready()) continue;
                     if (world.getResidentColumnCount() >= settings.residentLimit()) break;
-                    tryGenerate(position);
+                    integrate(position, pending.remove(position));
                     // Installation and submission have independent per-update caps.
                     if (lastFailure != null) return;
-                    generationAttempts = 0;
                     if (clock.getAsLong() - start >= limit) return;
                     break;
                 }
@@ -237,38 +249,62 @@ public final class ChunkStreamingController {
         return null;
     }
 
+    private int priority(ChunkColumnPos pos) {
+        return distance(pos) <= settings.safetyRadius() ? 0 : 2;
+    }
+
     private void tryGenerate(ChunkColumnPos pos) {
         generationAttempts++;
-        Operation operation = Operation.GENERATE;
+        if (scope != null) {
+            var generator = generateColumn;
+            var handle = scope.submit(CpuJobs.Kind.TERRAIN, priority(pos), () -> generator.apply(pos));
+            if (handle != null) {
+                pending.put(pos, handle);
+                accepted++;
+            }
+            return;
+        }
+        accepted++;
+        integrate(pos, null);
+    }
+
+    private void integrate(ChunkColumnPos pos, CpuJobs.Handle<List<Chunk>> request) {
+        List<Chunk> data;
         try {
-            List<Chunk> data;
-            if (jobs == null) {
-                data = generateColumn.apply(pos);
-            } else {
-                var request = pending.remove(pos);
-                if (request == null) {
-                    var generator = generateColumn;
-                    var handle = jobs.submit(CpuJobs.Kind.TERRAIN, distance(pos) <= settings.safetyRadius() ? 0 : 2,
-                            () -> generator.apply(pos));
-                    if (handle != null) pending.put(pos, handle);
-                    return;
-                }
+            if (request != null) {
                 data = request.take();
-                if (world.isColumnResident(pos)) return;
+            } else {
+                long start = System.nanoTime();
+                try {
+                    data = generateColumn.apply(pos);
+                } finally {
+                    synchronousGenerationNs += System.nanoTime() - start;
+                }
             }
-            operation = Operation.INSTALL;
-            world.installColumn(pos, data);
+            completed++;
         } catch (RuntimeException failure) {
-            if (world.isColumnResident(pos)) {
-                throw failure;
-            }
             generationFailures++;
-            lastFailure = new Failure(operation, pos, failure);
+            lastFailure = new Failure(Operation.GENERATE, pos, failure);
             generationRetries.put(pos, updateNumber + RETRY_INTERVAL);
             return;
         }
+        if (world.isColumnResident(pos)) return;
+        installs++;
+        long start = System.nanoTime();
+        try {
+            world.installColumn(pos, data);
+        } catch (RuntimeException failure) {
+            if (world.isColumnResident(pos)) throw failure;
+            installFailures++;
+            lastFailure = new Failure(Operation.INSTALL, pos, failure);
+            generationRetries.put(pos, updateNumber + RETRY_INTERVAL);
+            return;
+        } finally {
+            installationNs += System.nanoTime() - start;
+        }
         generationRetries.remove(pos);
         generated++;
+        totalInstallations++;
         peakResident = Math.max(peakResident, world.getResidentColumnCount());
     }
 
@@ -347,7 +383,7 @@ public final class ChunkStreamingController {
         }
         return new StreamingStatistics(focus, target.size(), world.getResidentColumnCount(), missing,
                 outsideRetention.size() - removed.size(), focus != null && world.isColumnResident(focus), safetyReady,
-                generationAttempts, generated, generationFailures, removalAttempts, removed.size(), removalFailures,
-                workDuration, peakResident, world.getRetainedEditCount());
+                accepted, completed, generationFailures, installs, generated, installFailures, cancellations, removalAttempts, removed.size(), removalFailures,
+                workDuration, peakResident, world.getRetainedEditCount(), installationNs, synchronousGenerationNs);
     }
 }

@@ -40,7 +40,8 @@ public final class CpuJobs implements AutoCloseable {
     public final class Handle<T> {
         public final long id;
         private final Kind kind;
-        private final int priority;
+        private int priority;
+        private final Scope scope;
         private final long submitted = System.nanoTime();
         private Supplier<T> task;
         private T value;
@@ -48,11 +49,21 @@ public final class CpuJobs implements AutoCloseable {
         private Thread worker;
         private boolean started, done, discarded;
 
-        private Handle(Kind kind, int priority, Supplier<T> task) {
+        private Handle(Scope scope, Kind kind, int priority, Supplier<T> task) {
+            this.scope = scope;
             this.id = ++sequence;
             this.kind = kind;
             this.priority = priority;
             this.task = task;
+        }
+
+        /** Only queued work changes rank. Its insertion order and identity stay intact. */
+        public boolean reprioritize(int newPriority) {
+            synchronized (CpuJobs.this) {
+                if (started || discarded) return false;
+                priority = newPriority;
+                return true;
+            }
         }
 
         public boolean ready() {
@@ -76,6 +87,7 @@ public final class CpuJobs implements AutoCloseable {
                 if (discarded) return;
                 discarded = true;
                 cancelled++;
+                if (scope != null) scope.cancellations++;
                 value = null;
                 if (worker != null) worker.interrupt();
                 if (!started || done) {
@@ -94,6 +106,11 @@ public final class CpuJobs implements AutoCloseable {
             catch (RuntimeException | Error ex) { problem = ex; }
             synchronized (CpuJobs.this) {
                 long elapsed = System.nanoTime() - start;
+                if (scope != null) {
+                    if (kind == Kind.MESH) scope.meshNs += elapsed;
+                    else scope.terrainNs += elapsed;
+                    if (!discarded && problem != null) scope.failures++;
+                }
                 executionNs += elapsed;
                 if (kind == Kind.TERRAIN) {
                     terrainNs += elapsed;
@@ -138,11 +155,48 @@ public final class CpuJobs implements AutoCloseable {
         return total < (capacity + 1L) / 2 && queued < (queueLimit + 1L) / 2;
     }
 
-    public synchronized <T> Handle<T> submit(Kind kind, int priority, Supplier<T> work) {
+    public <T> Handle<T> submit(Kind kind, int priority, Supplier<T> work) {
+        return submit(null, kind, priority, work);
+    }
+
+    /** Per-session accounting follows the handle even if its worker finishes after session closure. */
+    public final class Scope {
+        private long meshNs, terrainNs, waitNs, cancellations, failures;
+
+        public boolean available(Kind kind) { return CpuJobs.this.available(kind); }
+
+        public <T> Handle<T> submit(Kind kind, int priority, Supplier<T> work) {
+            return CpuJobs.this.submit(this, kind, priority, work);
+        }
+
+        public long meshNs() {
+            synchronized (CpuJobs.this) { return meshNs; }
+        }
+
+        public SessionStats statistics() {
+            synchronized (CpuJobs.this) {
+                int queued = 0, running = 0, completed = 0;
+                for (Handle<?> h : admitted) {
+                    if (h.scope != this) continue;
+                    if (!h.started) queued++;
+                    else if (!h.done) running++;
+                    else completed++;
+                }
+                return new SessionStats(queued, running, completed, cancellations, failures, waitNs, terrainNs, meshNs);
+            }
+        }
+    }
+
+    public record SessionStats(int queued, int running, int completed, long cancelled, long failed,
+                               long waitNs, long terrainNs, long meshNs) {}
+
+    public Scope newScope() { return new Scope(); }
+
+    private synchronized <T> Handle<T> submit(Scope scope, Kind kind, int priority, Supplier<T> work) {
         java.util.Objects.requireNonNull(kind);
         java.util.Objects.requireNonNull(work);
         if (!available(kind)) { rejected++; return null; }
-        Handle<T> handle = new Handle<>(kind, priority, work);
+        Handle<T> handle = new Handle<>(scope, kind, priority, work);
         admitted.add(handle);
         queue.add(handle);
         peak = Math.max(peak, admitted.size());
@@ -168,7 +222,9 @@ public final class CpuJobs implements AutoCloseable {
                 next.started = true;
                 next.worker = Thread.currentThread();
                 running++;
-                waitNs += System.nanoTime() - next.submitted;
+                long waited = System.nanoTime() - next.submitted;
+                waitNs += waited;
+                if (next.scope != null) next.scope.waitNs += waited;
             }
             next.execute();
         }

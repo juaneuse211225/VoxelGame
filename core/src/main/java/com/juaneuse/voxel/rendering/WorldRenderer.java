@@ -37,8 +37,10 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
     private final Predicate<ChunkPos> visibleForPriority = this::visibleForPriority;
     private final Consumer<ChunkMesh> drawMesh = this::drawMesh;
     private Frustum priorityFrustum;
+    private ChunkColumnPos priorityFocus;
     private boolean disposed;
     private boolean streamingUpdated;
+    private long lastGeometryNs = -1;
     private long retiredBeforeFrame, streamingNs, evictionNs, reconcileNs;
     private boolean frustumCulling = GameConfig.CHUNK_FRUSTUM_CULLING;
 
@@ -73,10 +75,11 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
             meshes = new ChunkMeshCache<>(world, radius, this::createMesh,
                     (position, failure) -> Gdx.app.error("WorldRenderer", "Could not dispose chunk mesh " + position, failure));
             if (streaming != null) {
-                meshes.useJobs(streaming.jobs());
+                meshes.useJobs(streaming.jobScope());
+                statistics.jobs = streaming.jobScope();
                 meshes.setJobPriority(position -> {
-                    boolean nearby = Math.abs(position.x() - statistics.chunkX) <= 1
-                            && Math.abs(position.z() - statistics.chunkZ) <= 1;
+                    boolean nearby = priorityFocus != null && Math.abs(position.x() - priorityFocus.x()) <= 1
+                            && Math.abs(position.z() - priorityFocus.z()) <= 1;
                     return nearby || priorityFrustum == null || visibleForPriority(position) ? 1 : 3;
                 });
             }
@@ -150,6 +153,10 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
         return ChunkVisibility.visible(priorityFrustum, bounds, true);
     }
 
+    public long snapshotNs() { return meshes.captureNs(); }
+
+    public long publishedResults() { return meshes.publications(); }
+
     public RenderStatistics statistics() {
         return statistics;
     }
@@ -190,17 +197,18 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
     public void renderPrepared(PerspectiveCamera camera, double playerX, double playerY, double playerZ,
                                double focusX, double focusZ, float frameSeconds, LongSupplier remainingNs) {
         requireOpen();
+        priorityFrustum = camera.frustum;
         statistics.beginFrame(frameSeconds, Gdx.graphics.getFramesPerSecond(), playerX, playerY, playerZ);
         if (streaming != null) {
             long start = System.nanoTime();
-            meshes.synchronize(ChunkColumnPos.fromBlock((int) Math.floor(focusX), (int) Math.floor(focusZ)),
-                    rebuilds::discard);
+            priorityFocus = ChunkColumnPos.fromBlock((int) Math.floor(focusX), (int) Math.floor(focusZ));
+            meshes.synchronize(priorityFocus, rebuilds::discard);
             reconcileNs = System.nanoTime() - start;
             statistics.recordStreaming(streaming.statistics(), streamingUpdated, streamingNs, evictionNs, reconcileNs);
         }
-        priorityFrustum = camera.frustum;
         long available = remainingNs.getAsLong();
-        long previousGeometry = meshes.geometryNs(), previousUpload = meshes.uploadNs();
+        if (lastGeometryNs < 0) lastGeometryNs = meshes.geometryNs();
+        long previousUpload = meshes.uploadNs();
         long previousUploadFailures = meshes.uploadFailures();
         if (available != 0) {
             rebuilds.runFrame(focusX, playerY, focusZ, visibleForPriority, available);
@@ -210,7 +218,9 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
         statistics.pendingMeshJobs = meshes.pendingCpu();
         statistics.pendingTerrainJobs = streaming == null ? 0 : streaming.pendingGeneration();
         statistics.snapshotTotalNs = meshes.captureNs();
-        statistics.geometryNs = meshes.geometryNs() - previousGeometry;
+        long geometryTotal = meshes.geometryNs();
+        statistics.geometryNs = geometryTotal - lastGeometryNs;
+        lastGeometryNs = geometryTotal;
         statistics.uploadNs = meshes.uploadNs() - previousUpload;
         statistics.uploadFailures = meshes.uploadFailures() - previousUploadFailures;
         statistics.removedMeshes = meshes.retiredMeshes() - retiredBeforeFrame;

@@ -39,6 +39,71 @@ class ChunkStreamingControllerTest {
     }
 
     @Test
+    void aRetainedRequestEnteringTheSafetyRegionRunsAheadOfThePreviousFocus() throws InterruptedException {
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var generated = new java.util.concurrent.LinkedBlockingQueue<ChunkColumnPos>();
+        var world = new InfiniteVoxelWorld(16);
+        var stream = new ChunkStreamingController(world, new StreamingSettings(1, 1, 0, 9, 1, 100),
+                () -> 0, pos -> { generated.add(pos); return List.of(); }, world::removeColumn);
+        try (var pool = new com.juaneuse.voxel.engine.jobs.CpuJobs(1, 16, 32)) {
+            pool.submit(com.juaneuse.voxel.engine.jobs.CpuJobs.Kind.MESH, 0, () -> {
+                started.countDown();
+                try {
+                    if (!gate.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("Timed out");
+                } catch (InterruptedException failure) { Thread.currentThread().interrupt(); }
+                return 0;
+            });
+            assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            stream.useJobs(pool);
+            stream.update(0, 0);
+            stream.update(-16, -16);
+            assertThat(stream.statistics().cancelledRequests()).isPositive();
+            assertThat(stream.statistics().installAttempts()).isZero();
+            gate.countDown();
+            assertThat(generated.poll(5, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(new ChunkColumnPos(-1, -1));
+        } finally { gate.countDown(); stream.close(); }
+    }
+
+    @Test
+    void movingFocusDiscardsEvenAResultReturnedByInterruptedGeneration() throws InterruptedException {
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var interrupted = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var world = new InfiniteVoxelWorld(16);
+        var stream = new ChunkStreamingController(world, new StreamingSettings(0, 0, 0, 1, 1, 100),
+                () -> 0, position -> {
+                    if (position.x() == 0) {
+                        entered.countDown();
+                        try {
+                            if (!release.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("Timed out");
+                        } catch (InterruptedException ignored) { interrupted.countDown(); }
+                    }
+                    return List.of();
+                }, world::removeColumn);
+        try (var pool = new com.juaneuse.voxel.engine.jobs.CpuJobs(1, 8, 16)) {
+            stream.useJobs(pool);
+            stream.update(0, 0);
+            assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            stream.update(-16, 0);
+            assertThat(stream.statistics().cancelledRequests()).isOne();
+            assertThat(stream.statistics().acceptedRequests()).isOne();
+            assertThat(interrupted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            long start = System.nanoTime();
+            while (!stream.statistics().targetReady() && System.nanoTime() - start < 5_000_000_000L) {
+                stream.update(-16, 0);
+                Thread.yield();
+            }
+            var published = stream.statistics();
+            assertThat(published.acceptedRequests()).isZero();
+            assertThat(published.completedGenerations()).isOne();
+            assertThat(published.installAttempts()).isOne();
+            assertThat(published.installedColumns()).isOne();
+            assertThat(world.sample(0, 0, 0)).isEqualTo(VoxelAccess.UNAVAILABLE);
+        } finally { release.countDown(); stream.close(); }
+    }
+
+    @Test
     void retriesFailedWorkerGenerationWithoutPublishingPartialTerrain() {
         var world = new InfiniteVoxelWorld();
         var calls = new java.util.concurrent.atomic.AtomicInteger();
@@ -55,7 +120,8 @@ class ChunkStreamingControllerTest {
                 stream.update(0, 0);
                 if (stream.lastFailure() != null) {
                     observedFailure = true;
-                    assertThat(stream.statistics().generationAttempts()).isOne();
+                    assertThat(stream.statistics().acceptedRequests()).isZero();
+                    assertThat(stream.statistics().generationFailures()).isOne();
                     assertThat(world.sample(0, 0, 0)).isEqualTo(VoxelAccess.UNAVAILABLE);
                 }
                 Thread.yield();
@@ -95,7 +161,7 @@ class ChunkStreamingControllerTest {
         for (int i = 1; i < 25; i++) {
             controller.update(i / 2.0, -.25);
             assertThat(controller.statistics().focus()).isSameAs(firstFocus);
-            assertThat(controller.statistics().generationAttempts()).isOne();
+            assertThat(controller.statistics().acceptedRequests()).isOne();
             assertThat(controller.statistics().safetyReady()).isEqualTo(i >= 8);
         }
         assertThat(attempts.subList(0, 10)).containsExactly(
@@ -107,7 +173,7 @@ class ChunkStreamingControllerTest {
         assertThat(attempts).hasSize(25).doesNotHaveDuplicates();
         controller.update(7, -7);
         assertThat(controller.statistics().targetReady()).isTrue();
-        assertThat(controller.statistics().generationAttempts()).isZero();
+        assertThat(controller.statistics().acceptedRequests()).isZero();
         assertThat(controller.statistics().removalAttempts()).isZero();
     }
 
@@ -116,7 +182,7 @@ class ChunkStreamingControllerTest {
         var world = new InfiniteVoxelWorld();
         var controller = empty(world, new StreamingSettings(0, 0, 0, 1, 1, 100));
         for (int frame = 0; frame < 6; frame++) controller.update(0, 0);
-        assertThat(controller.statistics().generationAttempts()).isZero();
+        assertThat(controller.statistics().acceptedRequests()).isZero();
         assertThat(controller.statistics().removalAttempts()).isZero();
         assertThat(world.removeColumn(pos(0))).isTrue();
         world.installColumn(pos(1), List.of());
@@ -138,7 +204,7 @@ class ChunkStreamingControllerTest {
         assertThat(controller.statistics().residentColumns()).isEqualTo(90);
         for (int i = 0; i < 8; i++) {
             controller.update(i % 2 == 0 ? 0 : -1, 0);
-            assertThat(controller.statistics().generationAttempts()).isZero();
+            assertThat(controller.statistics().acceptedRequests()).isZero();
             assertThat(controller.statistics().removalAttempts()).isZero();
         }
         assertThat(world.isColumnResident(new ChunkColumnPos(-5, 0))).isTrue();
@@ -180,14 +246,14 @@ class ChunkStreamingControllerTest {
                 });
         controller.update(0, 0);
         assertThat(controller.statistics().workDurationNs()).isEqualTo(7);
-        assertThat(controller.statistics().generatedColumns()).isOne();
+        assertThat(controller.statistics().installedColumns()).isOne();
         assertThat(controller.statistics().removalAttempts()).isZero();
         controller.update(0, 0);
         assertThat(controller.removedColumns()).containsExactly(pos(31));
         assertThat(controller.statistics().workDurationNs()).isEqualTo(6);
-        assertThat(controller.statistics().generationAttempts()).isZero();
+        assertThat(controller.statistics().acceptedRequests()).isZero();
         controller.update(0, 0);
-        assertThat(controller.statistics().generatedColumns()).isOne();
+        assertThat(controller.statistics().installedColumns()).isOne();
         controller.update(0, 0);
         assertThat(controller.removedColumns()).containsExactly(pos(30));
     }
@@ -204,7 +270,7 @@ class ChunkStreamingControllerTest {
                 });
         controller.update(0, 0);
         assertThat(controller.removedColumns()).containsExactly(pos(4));
-        assertThat(controller.statistics().generationAttempts()).isZero();
+        assertThat(controller.statistics().acceptedRequests()).isZero();
         assertThat(controller.statistics().focusReady()).isFalse();
         controller.update(0, 0);
         assertThat(controller.statistics().focusReady()).isTrue();
@@ -224,9 +290,9 @@ class ChunkStreamingControllerTest {
         controller.update(0, 0);
         assertThat(controller.lastFailure()).isEqualTo(
                 new ChunkStreamingController.Failure(ChunkStreamingController.Operation.GENERATE, pos(0), error));
-        assertThat(controller.statistics().generationAttempts()).isEqualTo(2);
+        assertThat(controller.statistics().acceptedRequests()).isEqualTo(2);
         assertThat(controller.statistics().generationFailures()).isOne();
-        assertThat(controller.statistics().generatedColumns()).isOne();
+        assertThat(controller.statistics().installedColumns()).isOne();
         assertThat(controller.statistics().safetyReady()).isFalse();
         for (int i = 0; i < 7; i++) {
             controller.update(0, 0);
@@ -246,11 +312,11 @@ class ChunkStreamingControllerTest {
         controller.update(0, 0);
         assertThat(controller.lastFailure().operation()).isEqualTo(ChunkStreamingController.Operation.INSTALL);
         assertThat(world.getResidentColumnCount()).isZero();
-        assertThat(controller.statistics().generationFailures()).isOne();
+        assertThat(controller.statistics().installFailures()).isOne();
         controller.update(-48, 0);
         assertThat(controller.statistics().targetReady()).isTrue();
         controller.update(0, 0);
-        assertThat(controller.statistics().generationFailures()).isOne();
+        assertThat(controller.statistics().installFailures()).isOne();
         assertThat(controller.removedColumns()).containsExactly(pos(-3));
     }
 

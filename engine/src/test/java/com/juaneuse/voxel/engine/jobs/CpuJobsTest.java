@@ -33,6 +33,32 @@ class CpuJobsTest {
         }
     }
 
+    @Test void queuedPriorityChangesPreserveIdentityAndSeparateOverlappingSessionMetrics() {
+        var gate = new CountDownLatch(1);
+        try (var pool = new CpuJobs(1, 8, 16)) {
+            var old = pool.newScope();
+            var current = pool.newScope();
+            var running = old.submit(MESH, 0, () -> { await(gate); return 0; });
+            until(() -> old.statistics().running() == 1);
+            assertThat(running.reprioritize(3)).isFalse();
+            var order = Collections.synchronizedList(new ArrayList<Integer>());
+            var first = current.submit(TERRAIN, 1, () -> order.add(1));
+            var promoted = current.submit(TERRAIN, 3, () -> order.add(2));
+            assertThat(promoted.reprioritize(0)).isTrue();
+            gate.countDown();
+            until(first::ready);
+            assertThat(order).containsExactly(2, 1);
+            assertThat(promoted.reprioritize(4)).isFalse();
+            assertThat(current.statistics().completed()).isEqualTo(2);
+            assertThat(current.statistics().meshNs()).isZero();
+            assertThat(old.statistics().meshNs()).isPositive();
+            assertThat(current.statistics().terrainNs()).isEqualTo(pool.statistics().terrainNs());
+            first.take();
+            promoted.take();
+            assertThat(current.statistics().completed()).isZero();
+        } finally { gate.countDown(); }
+    }
+
     @Test void boundsCompletedResultsAndMakesCancellationIdempotent() {
         assertThatThrownBy(() -> new CpuJobs(5, 16, 32)).isInstanceOf(IllegalArgumentException.class);
         var pool = new CpuJobs(2, 2, 2);

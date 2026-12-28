@@ -18,13 +18,52 @@ class AsyncWorldIntegrationTest {
         }
     }
 
+    @Test void queuedMeshCanOvertakeTerrainAfterVisibilityChanges() throws InterruptedException {
+        var position = new ChunkPos(0, 0, 0);
+        var column = new ChunkColumnPos(0, 0);
+        var world = new InfiniteVoxelWorld(16);
+        world.installColumn(column, List.of(ChunkMeshCacheTest.solid(position)));
+        var fixture = new ChunkMeshCacheTest.Fixture(world, 0, 1);
+        var blocked = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = new CpuJobs(1, 8, 16)) {
+            var session = pool.newScope();
+            fixture.cache.useJobs(session);
+            pool.submit(CpuJobs.Kind.TERRAIN, 0, () -> {
+                blocked.countDown();
+                try {
+                    if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("Timed out");
+                } catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+                return 0;
+            });
+            assertThat(blocked.await(5, TimeUnit.SECONDS)).isTrue();
+            fixture.cache.setJobPriority(p -> 3);
+            fixture.focus(column);
+            fixture.frame(0, 0, 0);
+            var probe = pool.submit(CpuJobs.Kind.TERRAIN, 2, session::meshNs);
+            fixture.cache.setJobPriority(p -> 1);
+            fixture.focus(column);
+            release.countDown();
+            until(probe::ready);
+            long completedGeometry = probe.take();
+            assertThat(completedGeometry).isPositive();
+            assertThat(fixture.cache.geometryNs()).isEqualTo(completedGeometry);
+            fixture.frame(0, 0, 0);
+            assertThat(world.dirtyRevision(position)).isZero();
+            assertThat(fixture.created).hasSize(1);
+        } finally {
+            release.countDown();
+            fixture.cache.dispose();
+        }
+    }
+
     @Test void replacesExpiredRequestsAndPublishesOnlyTheCurrentRevision() {
         var pool = new CpuJobs(2, 8, 16);
         var world = new InfiniteVoxelWorld();
         var p = new ChunkPos(-1,0,0);
         var column = new ChunkColumnPos(-1,0);
         var fixture = new ChunkMeshCacheTest.Fixture(world,0,2);
-        fixture.cache.useJobs(pool);
+        fixture.cache.useJobs(pool.newScope());
         try {
             world.installColumn(column,List.of(ChunkMeshCacheTest.solid(p)));
             fixture.focus(column);
@@ -54,7 +93,7 @@ class AsyncWorldIntegrationTest {
         world.installColumn(column, List.of(ChunkMeshCacheTest.solid(position)));
         var fixture = new ChunkMeshCacheTest.Fixture(world, 0, 1);
         try (var jobs = new CpuJobs(1, 4, 8)) {
-            fixture.cache.useJobs(jobs);
+            fixture.cache.useJobs(jobs.newScope());
             fixture.focus(column);
             until(() -> {
                 fixture.frame(0, 0, 0);
