@@ -209,3 +209,12 @@ tasks.withType(JavaExec.class).configureEach {
 if(enableGraalNative == 'true') {
   apply from: file("nativeimage.gradle")
 }
+// Development-only OpenGL comparison; the benchmark is not packaged with the game.
+dependencies { testImplementation project(':engine') }
+tasks.register('streamingBenchmark', JavaExec) {
+  dependsOn testClasses
+  classpath = sourceSets.test.runtimeClasspath
+  mainClass = 'com.juaneuse.voxel.rendering.StreamingBenchmark'
+  workingDir = rootProject.file('assets/out')
+  maxHeapSize = '384m'
+}
