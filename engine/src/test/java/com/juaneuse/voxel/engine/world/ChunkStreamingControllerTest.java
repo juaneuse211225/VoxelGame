@@ -39,6 +39,35 @@ class ChunkStreamingControllerTest {
     }
 
     @Test
+    void retriesFailedWorkerGenerationWithoutPublishingPartialTerrain() {
+        var world = new InfiniteVoxelWorld();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var stream = new ChunkStreamingController(world, new StreamingSettings(0, 0, 0, 1, 1, 100),
+                () -> 0L, position -> {
+                    if (calls.incrementAndGet() == 1) throw new IllegalStateException("generation failed");
+                    return List.of();
+                }, world::removeColumn);
+        try (var jobs = new com.juaneuse.voxel.engine.jobs.CpuJobs(1, 4, 8)) {
+            stream.useJobs(jobs);
+            boolean observedFailure = false;
+            long start = System.nanoTime();
+            while (!stream.statistics().targetReady() && System.nanoTime() - start < 5_000_000_000L) {
+                stream.update(0, 0);
+                if (stream.lastFailure() != null) {
+                    observedFailure = true;
+                    assertThat(stream.statistics().generationAttempts()).isOne();
+                    assertThat(world.sample(0, 0, 0)).isEqualTo(VoxelAccess.UNAVAILABLE);
+                }
+                Thread.yield();
+            }
+            assertThat(observedFailure).isTrue();
+            assertThat(calls.get()).isEqualTo(2);
+            assertThat(world.sample(0, 0, 0)).isEqualTo(VoxelAccess.AIR_ID);
+            stream.close();
+        }
+    }
+
+    @Test
     void clipsTargetAndSafetyAtTheIntegerCorner() {
         var world = new InfiniteVoxelWorld();
         var controller = empty(world, new StreamingSettings(1, 2, 1, 9, 2, 1));

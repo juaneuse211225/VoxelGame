@@ -71,6 +71,7 @@ public final class TerrainGenerator {
         int originZ = ChunkCoordinates.global(chunkZ, 0);
         int[] heights = new int[SIZE * SIZE];
         for (int z = 0; z < SIZE; z++) {
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
             for (int x = 0; x < SIZE; x++) {
                 heights[z * SIZE + x] = surfaceY(originX + x, originZ + z, worldHeight);
             }
@@ -82,6 +83,7 @@ public final class TerrainGenerator {
         var chunk = new Chunk(position);
         int originY = ChunkCoordinates.global(position.y(), 0);
         for (int z = 0; z < SIZE; z++) {
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
             for (int x = 0; x < SIZE; x++) {
                 int surface = heights[z * SIZE + x];
                 int lastY = Math.min(SIZE - 1, surface - originY);

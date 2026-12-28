@@ -1,5 +1,6 @@
 package com.juaneuse.voxel.engine.world;
 
+import com.juaneuse.voxel.engine.jobs.CpuJobs;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -13,7 +14,7 @@ import java.util.function.Predicate;
 import com.juaneuse.voxel.engine.terrain.TerrainGenerator;
 import com.juaneuse.voxel.engine.terrain.TerrainSettings;
 
-/** Synchronous terrain streaming on the owning world thread. The controller owns column residency. */
+/** The owning world thread schedules generation and publishes completed columns. */
 public final class ChunkStreamingController {
     private static final int RETRY_INTERVAL = 8;
 
@@ -36,6 +37,22 @@ public final class ChunkStreamingController {
     private final Comparator<ChunkColumnPos> farFirst = Comparator.<ChunkColumnPos>comparingInt(pos -> -distance(pos))
             .thenComparingInt(ChunkColumnPos::x).thenComparingInt(ChunkColumnPos::z);
     private ChunkColumnPos focus;
+    private CpuJobs jobs;
+    private boolean closed;
+    private final Map<ChunkColumnPos, CpuJobs.Handle<List<Chunk>>> pending = new HashMap<>();
+
+    /** Attach only before the first update. Null selects synchronous execution. */
+    public void useJobs(CpuJobs jobs) {
+        if (focus != null || closed) throw new IllegalStateException("Streaming already started or closed");
+        this.jobs = jobs;
+    }
+    public CpuJobs jobs() { return jobs; }
+    public int pendingGeneration() { return pending.size(); }
+    public void close() {
+        closed = true;
+        pending.values().forEach(CpuJobs.Handle::cancel);
+        pending.clear();
+    }
     private boolean preferRemoval;
     private boolean settled;
     private long settledRevision;
@@ -82,6 +99,7 @@ public final class ChunkStreamingController {
 
     /** Cooperates with a caller's frame deadline while preserving the streaming operation limits. */
     public void update(double x, double z, long budgetNs) {
+        if (closed) throw new IllegalStateException("Streaming session is closed");
         if (budgetNs <= 0) throw new IllegalArgumentException("Streaming budget must be positive");
         int cx = focusChunk(x);
         int cz = focusChunk(z);
@@ -95,6 +113,11 @@ public final class ChunkStreamingController {
             if (focus == null || focus.x() != cx || focus.z() != cz) {
                 focus = new ChunkColumnPos(cx, cz);
                 rebuildTarget();
+                pending.entrySet().removeIf(entry -> {
+                    if (distance(entry.getKey()) <= settings.loadRadius()) return false;
+                    entry.getValue().cancel();
+                    return true;
+                });
                 settled = false;
             }
             if (settled && settledRevision == world.columnRevision()) return;
@@ -104,7 +127,21 @@ public final class ChunkStreamingController {
                     || world.isColumnResident(pos));
             removalRetries.keySet().removeIf(pos -> distance(pos) <= settings.retentionRadius()
                     || !world.isColumnResident(pos));
-            stream(start, Math.min(settings.workBudgetNs(), budgetNs));
+            long limit = Math.min(settings.workBudgetNs(), budgetNs);
+            if (jobs != null && !pending.isEmpty()) {
+                for (var position : target) {
+                    var request = pending.get(position);
+                    if (request == null || !request.ready()) continue;
+                    if (world.getResidentColumnCount() >= settings.residentLimit()) break;
+                    tryGenerate(position);
+                    // Installation and submission have independent per-update caps.
+                    if (lastFailure != null) return;
+                    generationAttempts = 0;
+                    if (clock.getAsLong() - start >= limit) return;
+                    break;
+                }
+            }
+            stream(start, limit);
             if (generationAttempts == 0 && removalAttempts == 0 && outsideRetention.isEmpty()
                     && generationRetries.isEmpty() && removalRetries.isEmpty()) {
                 // With no removals and no retries, only skip if all target data is present.
@@ -186,7 +223,12 @@ public final class ChunkStreamingController {
 
     private ChunkColumnPos nextEligible(List<ChunkColumnPos> positions, Map<ChunkColumnPos, Long> retries,
                                         boolean mustBeResident) {
+        if (!mustBeResident && jobs != null) {
+            jobs.checkHealth();
+            if (!jobs.available(CpuJobs.Kind.TERRAIN)) return null;
+        }
         for (ChunkColumnPos pos : positions) {
+            if (!mustBeResident && pending.containsKey(pos)) continue;
             Long retry = retries.get(pos);
             if ((retry == null || updateNumber - retry >= 0) && world.isColumnResident(pos) == mustBeResident) {
                 return pos;
@@ -199,7 +241,21 @@ public final class ChunkStreamingController {
         generationAttempts++;
         Operation operation = Operation.GENERATE;
         try {
-            List<Chunk> data = generateColumn.apply(pos);
+            List<Chunk> data;
+            if (jobs == null) {
+                data = generateColumn.apply(pos);
+            } else {
+                var request = pending.remove(pos);
+                if (request == null) {
+                    var generator = generateColumn;
+                    var handle = jobs.submit(CpuJobs.Kind.TERRAIN, distance(pos) <= settings.safetyRadius() ? 0 : 2,
+                            () -> generator.apply(pos));
+                    if (handle != null) pending.put(pos, handle);
+                    return;
+                }
+                data = request.take();
+                if (world.isColumnResident(pos)) return;
+            }
             operation = Operation.INSTALL;
             world.installColumn(pos, data);
         } catch (RuntimeException failure) {
