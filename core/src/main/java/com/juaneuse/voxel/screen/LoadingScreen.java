@@ -97,8 +97,8 @@ final class LoadingScreen extends MenuScreen {
         super.render(delta);
         if (!failed && task.stage() == WorldLoadingTask.Stage.READY) {
             Gdx.app.debug("Stratawild", String.format(Locale.ROOT,
-                    "Load %.1f ms, prepare %.1f, terrain %.1f, spawn %.1f, graphics %.1f, meshes %.1f"
-                            + " (geometry %.1f, upload %.1f), max update %.1f ms",
+                    "Load %.1f ms, prepare %.1f, terrain stage %.1f, spawn %.1f, graphics %.1f, mesh stage %.1f"
+                            + " | geometry elapsed %.1f, upload observed %.1f, max update %.1f ms",
                     (System.nanoTime() - loadStart) / 1e6, task.stageNs(PREPARE) / 1e6, task.terrainNs() / 1e6,
                     task.stageNs(SPAWN) / 1e6, task.stageNs(GRAPHICS) / 1e6, task.meshNs() / 1e6,
                     task.geometryNs() / 1e6, task.uploadNs() / 1e6, task.maxUpdateNs() / 1e6));

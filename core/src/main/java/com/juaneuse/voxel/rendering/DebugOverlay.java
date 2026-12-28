@@ -62,6 +62,18 @@ public final class DebugOverlay implements Disposable {
                     stats.evictionNs / 1e6, stats.reconcileNs / 1e6);
             if (stream != null) terrain += "CPU requests: terrain " + stats.pendingTerrainJobs
                     + " / mesh " + stats.pendingMeshJobs + "\n";
+            if (stats.jobs != null) {
+                var jobs = stats.jobs.statistics();
+                terrain += String.format(Locale.ROOT,
+                        "Jobs queued/running/ready %d/%d/%d | Cancelled/failed %d/%d%n"
+                        + "Session ms: wait %.1f, terrain %.1f, geometry %.1f, capture %.1f, install %.1f%n",
+                        jobs.queued(), jobs.running(), jobs.completed(), jobs.cancelled(), jobs.failed(),
+                        jobs.waitNs() / 1e6, jobs.terrainNs() / 1e6, jobs.meshNs() / 1e6,
+                        stats.snapshotTotalNs / 1e6, stream.sessionInstallationNs() / 1e6);
+            } else if (stream != null) {
+                terrain += String.format(Locale.ROOT, "Session ms: terrain %.1f, install %.1f%n",
+                        stream.sessionSynchronousGenerationNs() / 1e6, stream.sessionInstallationNs() / 1e6);
+            }
             String lines = String.format(Locale.ROOT, """
                     %s | %d FPS | Frame %.2f ms
                     Player %.1f, %.1f, %.1f | Chunk %d, %d, %d
@@ -71,7 +83,7 @@ public final class DebugOverlay implements Disposable {
                     Submitted vertices %d | Triangles %d
                     Pending %d | Attempts %d | Done %d | Failed %d (upload %d)
                     Removed meshes %d (total %d) | Residency %.2f ms
-                    Rebuild %.2f ms (CPU geometry %.2f / upload %.2f)
+                    Frame ms: rebuild on owner %.2f | geometry elapsed %.2f | upload observed %.2f
                     Java heap %.1f / %.1f MiB (sampled peak %.1f)
                     """, stats.worldName, stats.fps, stats.frameSeconds * 1000.0, stats.playerX, stats.playerY, stats.playerZ,
                     stats.chunkX, stats.chunkY, stats.chunkZ, stats.worldSeed == null ? "collision test" : stats.worldSeed,

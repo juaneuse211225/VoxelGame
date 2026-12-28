@@ -11,6 +11,7 @@ public final class RenderStatistics {
 
     public int pendingMeshJobs, pendingTerrainJobs;
     public long snapshotTotalNs;
+    com.juaneuse.voxel.engine.jobs.CpuJobs.Scope jobs;
 
     final Long worldSeed;
     String worldName = "Stratawild";
