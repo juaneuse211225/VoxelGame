@@ -22,12 +22,50 @@ public final class StreamingBenchmark extends ApplicationAdapter {
     private WorldLoadingTask<WorldRenderer, Session> loading;
     private Session session;
     private PerspectiveCamera camera;
-    private final WorldWorkBudget budget = new WorldWorkBudget();
+    private WorldWorkBudget budget;
     private int run, frame, peakColumns, peakMeshes, peakQueued, peakResults;
     private final java.util.List<java.lang.management.GarbageCollectorMXBean> collectors =
             java.lang.management.ManagementFactory.getGarbageCollectorMXBeans();
-    private long initialCollections, initialCollectionMs;
-    private long started, lastFrame, loadMs, mainNs, uploadNs, heap;
+    private record Counters(long columns, long meshes, long snapshot, long geometry, long install, long upload,
+                            long terrain, long waitNs, long collected, long collectionMs, long workerColumns,
+                            long workerMeshes, long cancelled, long failures) {}
+    private Counters baseline;
+    private int edits;
+    private long phaseStart;
+    private Counters counters() {
+        long collections = collectors.stream().mapToLong(c -> Math.max(0, c.getCollectionCount())).sum();
+        long gcMs = collectors.stream().mapToLong(c -> Math.max(0, c.getCollectionTime())).sum();
+        var pool = jobs == null ? null : jobs.statistics();
+        var stream = session == null ? null : session.world.streaming();
+        var stats = stream == null ? null : stream.statistics();
+        var renderer = session == null ? null : session.renderer;
+        return new Counters(stream == null ? 0 : stream.totalInstallations(),
+                renderer == null ? 0 : renderer.publishedResults(),
+                renderer == null ? 0 : renderer.snapshotNs(), renderer == null ? 0 : renderer.geometryNs(),
+                stats == null ? 0 : stats.sessionInstallationNs(), renderer == null ? 0 : renderer.uploadNs(),
+                pool == null ? (stats == null ? 0 : stats.sessionSynchronousGenerationNs()) : pool.terrainNs(),
+                pool == null ? 0 : pool.waitNs(), collections, gcMs,
+                pool == null ? 0 : pool.terrainFinished(), pool == null ? 0 : pool.meshFinished(),
+                pool == null ? 0 : pool.cancelled(), pool == null ? 0 : pool.failed());
+    }
+    private void reportPhase(String phase, long end) {
+        var b = counters();
+        var a = baseline;
+        System.out.printf(Locale.ROOT, "workers=%d run=%d phase=%s elapsedMs=%.1f mainMs=%.1f terrainMs=%.1f "
+                + "geometryMs=%.1f snapshotMs=%.1f installMs=%.1f uploadMs=%.1f waitMs=%.1f "
+                + "installed=%d published=%d workerColumns=%d workerMeshes=%d cancelled=%d failed=%d "
+                + "edits=%d gc=%d gcMs=%d%n", run%3, run, phase, (end-phaseStart)/1e6, mainNs/1e6,
+                (b.terrain-a.terrain)/1e6, (b.geometry-a.geometry)/1e6, (b.snapshot-a.snapshot)/1e6,
+                (b.install-a.install)/1e6, (b.upload-a.upload)/1e6, (b.waitNs-a.waitNs)/1e6,
+                b.columns-a.columns, b.meshes-a.meshes, b.workerColumns-a.workerColumns,
+                b.workerMeshes-a.workerMeshes, b.cancelled-a.cancelled, b.failures-a.failures, edits,
+                b.collected-a.collected, b.collectionMs-a.collectionMs);
+        baseline = b;
+        phaseStart = end;
+        mainNs = heap = 0;
+        edits = peakColumns = peakMeshes = peakQueued = peakResults = 0;
+    }
+    private long started, lastFrame, mainNs, heap;
     private final long[] intervals = new long[480];
 
     public static void main(String[] args) {
@@ -54,11 +92,11 @@ public final class StreamingBenchmark extends ApplicationAdapter {
         loading = new WorldLoadingTask<>(settings, w -> new WorldRenderer(w.streaming(),settings.seed()),
                 (w,r,spawn) -> new Session(w,r),2,2,4_000_000,System::nanoTime);
         loading.useJobs(jobs);
-        initialCollections = collectors.stream().mapToLong(c -> Math.max(0, c.getCollectionCount())).sum();
-        initialCollectionMs = collectors.stream().mapToLong(c -> Math.max(0, c.getCollectionTime())).sum();
-        started = System.nanoTime();
-        frame = peakColumns = peakMeshes = peakQueued = peakResults = 0;
-        mainNs = uploadNs = heap = 0;
+        budget = new WorldWorkBudget();
+        baseline = counters();
+        phaseStart = started = System.nanoTime();
+        frame = edits = peakColumns = peakMeshes = peakQueued = peakResults = 0;
+        mainNs = heap = 0;
     }
 
     public void render() {
@@ -75,15 +113,21 @@ public final class StreamingBenchmark extends ApplicationAdapter {
         }
         if (session == null) {
             loading.update();
+            mainNs += System.nanoTime() - now;
             if (now - started > 60_000_000_000L) throw new AssertionError("Loading stalled");
             if (loading.stage() == WorldLoadingTask.Stage.READY) {
                 session = loading.takeSession();
-                loadMs = (System.nanoTime() - started) / 1_000_000;
+                reportPhase("loading", System.nanoTime());
                 lastFrame = now;
             }
             return;
         }
-        if (frame >= 60) intervals[frame-60] = now-lastFrame;
+        if (frame == 60) reportPhase("warmup", now);
+        if (frame > 60) intervals[frame-61] = now-lastFrame;
+        if (frame == 540) {
+            finish(now);
+            return;
+        }
         lastFrame = now;
         int x = frame < 120 ? 0 : frame < 260 ? frame-120 : frame < 480 ? 400-frame : 0;
         var world = session.world;
@@ -93,7 +137,15 @@ public final class StreamingBenchmark extends ApplicationAdapter {
                 ? budget.remainingNs() : 0;
         renderer.prepareTerrain(x,0,allowance);
         budget.beginGameplay();
-        if (frame % 16 == 0) world.getVoxelWorld().setBlockId(x,30,0,(byte) (1+frame%3));
+        if (frame % 16 == 0) {
+            var voxels = world.getVoxelWorld();
+            int previous = voxels.sample(x, 30, 0);
+            if (previous < 0) throw new AssertionError("Unavailable edit at frame " + frame);
+            byte replacement = (byte) (previous == 3 ? 2 : 3);
+            voxels.setBlockId(x, 30, 0, replacement);
+            if (voxels.sample(x, 30, 0) != replacement) throw new AssertionError("Edit was ignored");
+            edits++;
+        }
         camera.position.set(x+.5f,35,.5f);
         camera.direction.set(.9f,-.4f,-.1f).nor();
         camera.update();
@@ -103,25 +155,29 @@ public final class StreamingBenchmark extends ApplicationAdapter {
         peakColumns = Math.max(peakColumns, stats.streaming.residentColumns());
         peakMeshes = Math.max(peakMeshes, stats.activeMeshes);
         mainNs += stats.residencyNs + stats.rebuildNs;
-        uploadNs += stats.uploadNs;
-        heap = Math.max(heap,stats.heapUsedBytes);
+
+        if (frame % 30 == 0) {
+            var runtime = Runtime.getRuntime();
+            heap = Math.max(heap, runtime.totalMemory() - runtime.freeMemory());
+        }
         if (jobs != null) {
             var counts = jobs.statistics();
             peakQueued = Math.max(peakQueued,counts.queued());
             peakResults = Math.max(peakResults,counts.completed());
         }
-        if (++frame < 540) return;
+        frame++;
+    }
+
+    private void finish(long now) {
+        if (edits != 30) throw new AssertionError("Expected 30 exploration edits, got " + edits);
         Arrays.sort(intervals);
         double sum = 0;
         for (long interval : intervals) sum += interval;
-        System.out.printf(Locale.ROOT,"workers=%d run=%d loadMs=%d fps=%.1f p50/p95/p99/maxMs=%.2f/%.2f/%.2f/%.2f mainMs=%.1f uploadMs=%.1f snapshotMs=%.1f columns=%d meshes=%d queue=%d results=%d heapMiB=%.1f pool=%s%n",
-                run%3,run,loadMs,480e9/sum,intervals[239]/1e6,intervals[455]/1e6,intervals[475]/1e6,
-                intervals[479]/1e6, mainNs/1e6,uploadNs/1e6,stats.snapshotTotalNs/1e6,peakColumns,peakMeshes,
-                peakQueued,peakResults,heap/1048576., jobs == null ? "sync" : jobs.statistics());
-        long collections = collectors.stream().mapToLong(c -> Math.max(0, c.getCollectionCount())).sum();
-        long collectionMs = collectors.stream().mapToLong(c -> Math.max(0, c.getCollectionTime())).sum();
-        System.out.printf(Locale.ROOT, "JVM collections=%d collectionMs=%d%n",
-                collections - initialCollections, collectionMs - initialCollectionMs);
+        System.out.printf(Locale.ROOT, "workers=%d run=%d exploration fps=%.1f p50/p95/p99/maxMs=%.2f/%.2f/%.2f/%.2f "
+                + "peakColumns=%d meshes=%d queue=%d results=%d heapMiB=%.1f%n",
+                run%3,run,480e9/sum,intervals[239]/1e6,intervals[455]/1e6,intervals[475]/1e6,
+                intervals[479]/1e6,peakColumns,peakMeshes,peakQueued,peakResults,heap/1048576.);
+        reportPhase("exploration", now);
         dispose();
         betweenSessions = true;
         closingSince = System.nanoTime();
