@@ -1,5 +1,7 @@
 package com.juaneuse.voxel.rendering;
 
+import com.juaneuse.voxel.engine.jobs.CpuJobs;
+import com.juaneuse.voxel.engine.mesh.ChunkSnapshot;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -7,6 +9,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.ObjLongConsumer;
+import java.util.function.ToIntFunction;
 
 import com.badlogic.gdx.utils.Disposable;
 import com.juaneuse.voxel.engine.mesh.ChunkMesher;
@@ -30,6 +33,20 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
     private final DirtyChunkAccess pending = new PendingWork();
     private final Consumer<ChunkPos> track = this::track;
     private ChunkColumnPos focus;
+    private CpuJobs jobs;
+    private record Request(Object residency, long revision, CpuJobs.Handle<MeshData> handle) {}
+    private final Map<ChunkPos, Request> requests = new LinkedHashMap<>();
+    void useJobs(CpuJobs jobs) { this.jobs = jobs; }
+    private ToIntFunction<ChunkPos> priority = position -> 1;
+    void setJobPriority(ToIntFunction<ChunkPos> priority) { this.priority = priority; }
+    private long captureNs;
+    long captureNs() { return captureNs; }
+    int pendingCpu() { return requests.size(); }
+    private boolean eligible(ChunkPos position, long revision) {
+        var request = requests.get(position);
+        if (request == null) return jobs == null || jobs.available(CpuJobs.Kind.MESH);
+        return request.revision != revision || request.handle.ready();
+    }
     private int meshCount;
     private long retiredMeshes;
     private long geometryNs, uploadNs, uploadFailures;
@@ -60,6 +77,13 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
 
     void evict(ChunkColumnPos focus, Consumer<ChunkPos> discardRetry) {
         this.focus = focus;
+        requests.entrySet().removeIf(entry -> {
+            var p = entry.getKey();
+            var r = entry.getValue();
+            if (inRange(p) && world.chunkResidency(p) == r.residency && world.dirtyRevision(p) == r.revision) return false;
+            r.handle.cancel();
+            return true;
+        });
         var entries = slots.entrySet().iterator();
         while (entries.hasNext()) {
             var entry = entries.next();
@@ -112,12 +136,12 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
             // Preserve first-dirtied order for authoritative revisions.
             world.forEachDirtyChunk((position, revision) -> {
                 var slot = slots.get(position);
-                if (slot != null && isCurrent(position, slot)) {
+                if (slot != null && isCurrent(position, slot) && eligible(position, revision)) {
                     visitor.accept(position, revision);
                 }
             });
             for (var entry : slots.entrySet()) {
-                if (pendingRevision(entry.getKey(), entry.getValue()) == FIRST_BUILD) {
+                if (pendingRevision(entry.getKey(), entry.getValue()) == FIRST_BUILD && eligible(entry.getKey(), 0)) {
                     visitor.accept(entry.getKey(), FIRST_BUILD);
                 }
             }
@@ -143,6 +167,19 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
         return revision == 0 && !slot.built ? FIRST_BUILD : revision;
     }
 
+    boolean prefetch(ChunkPos position, long revision) {
+        if (jobs == null || requests.containsKey(position)) return true;
+        if (!jobs.available(CpuJobs.Kind.MESH)) return false;
+        long start = System.nanoTime();
+        Object residency = world.chunkResidency(position);
+        var snapshot = new ChunkSnapshot(world, position);
+        captureNs += System.nanoTime() - start;
+        var handle = jobs.submit(CpuJobs.Kind.MESH, priority.applyAsInt(position), snapshot::build);
+        if (handle == null) return false;
+        requests.put(position, new Request(residency, revision, handle));
+        return true;
+    }
+
     boolean rebuild(ChunkPos position, long expectedRevision) {
         long revision = expectedRevision == FIRST_BUILD ? 0 : expectedRevision;
         Slot<M> previous = slots.get(position);
@@ -157,7 +194,21 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
         try {
             long start = System.nanoTime();
             MeshData data;
-            try {
+            if (jobs != null) {
+                var request = requests.get(position);
+                if (request != null && (request.residency != residency || request.revision != revision)) {
+                    request.handle.cancel();
+                    requests.remove(position);
+                    request = null;
+                }
+                if (request == null) {
+                    prefetch(position, revision);
+                    return false;
+                }
+                if (!request.handle.ready()) return false;
+                requests.remove(position);
+                data = request.handle.take();
+            } else try {
                 data = ChunkMesher.build(world, position.x(), position.y(), position.z());
             } finally {
                 geometryNs += System.nanoTime() - start;
@@ -264,6 +315,8 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
 
     @Override
     public void dispose() {
+        requests.values().forEach(request -> request.handle.cancel());
+        requests.clear();
         Throwable failure = null;
         for (var slot : slots.values()) {
             failure = GraphicsDisposal.release(failure, slot.mesh);
