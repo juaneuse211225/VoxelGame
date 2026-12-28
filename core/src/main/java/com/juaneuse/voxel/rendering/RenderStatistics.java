@@ -9,6 +9,9 @@ public final class RenderStatistics {
     private static final long HEAP_SAMPLE_INTERVAL_NS = 250_000_000L;
     private static final Runtime RUNTIME = Runtime.getRuntime();
 
+    public int pendingMeshJobs, pendingTerrainJobs;
+    public long snapshotTotalNs;
+
     final Long worldSeed;
     String worldName = "Stratawild";
     StreamingStatistics streaming;

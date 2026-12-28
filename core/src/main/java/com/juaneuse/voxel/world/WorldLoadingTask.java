@@ -1,5 +1,6 @@
 package com.juaneuse.voxel.world;
 
+import com.juaneuse.voxel.engine.jobs.CpuJobs;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -20,6 +21,8 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
     public interface InitialMeshes extends Disposable {
         default void prepare(ChunkColumnPos focus) {}
         void build(ChunkPos position);
+        default boolean prefetch(ChunkPos position) { return true; }
+        default boolean tryBuild(ChunkPos position) { build(position); return true; }
         default long geometryNs() { return 0; }
         default long uploadNs() { return 0; }
     }
@@ -32,6 +35,11 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
 
     private record PendingMesh(ChunkPos position, long revision) {}
 
+    private CpuJobs jobs;
+    public void useJobs(CpuJobs jobs) {
+        if (stage != Stage.PREPARE) throw new IllegalStateException("Loading already started");
+        this.jobs = jobs;
+    }
     private final WorldSettings settings;
     private final Function<World, M> createMeshes;
     private final SessionFactory<M, S> createSession;
@@ -46,7 +54,7 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
     private Vector3 spawn;
     private M meshes;
     private S session;
-    private int columns, generated, built;
+    private int columns, generated, built, scheduled;
     private long terrainNs, meshNs, maxUpdateNs;
     private final long[] stageNs = new long[Stage.values().length];
     private long geometryNs, uploadNs;
@@ -78,6 +86,7 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
                         generator = new TerrainGenerator(settings.terrain());
                         columns = world.generationUnits();
                     } else {
+                        world.streaming().useJobs(jobs);
                         int diameter = 2 * world.streaming().settings().loadRadius() + 1;
                         columns = diameter * diameter;
                     }
@@ -116,9 +125,15 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
                     stage = Stage.MESHES;
                 }
                 case MESHES -> {
-                    for (int i = 0; i < meshesPerFrame && built < pending.size() && hasTime(start, i); i++) {
+                    if (jobs != null) {
+                        for (int i = 0; i < meshesPerFrame && scheduled < pending.size() && hasTime(start, i); i++) {
+                            if (!meshes.prefetch(pending.get(scheduled).position())) break;
+                            scheduled++;
+                        }
+                    }
+                    for (int i = 0; i < meshesPerFrame && built < (jobs == null ? pending.size() : scheduled) && hasTime(start, jobs == null ? i : 1+i); i++) {
                         var work = pending.get(built);
-                        meshes.build(work.position());
+                        if (!meshes.tryBuild(work.position())) break;
                         world.renderAccess().acknowledgeChunk(work.position(), work.revision());
                         built++;
                     }
@@ -207,6 +222,7 @@ public final class WorldLoadingTask<M extends WorldLoadingTask.InitialMeshes, S 
         stage = Stage.DISPOSED;
         var ownedSession = session;
         var ownedMeshes = meshes;
+        if (world != null && world.streaming() != null) world.streaming().close();
         session = null;
         meshes = null;
         world = null;

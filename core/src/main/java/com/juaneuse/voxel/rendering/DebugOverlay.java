@@ -60,6 +60,8 @@ public final class DebugOverlay implements Disposable {
                     stream.retainedEdits(), stats.streamingUpdated
                             ? String.format(Locale.ROOT, "%.2f ms", stats.streamingNs / 1e6) : "skipped",
                     stats.evictionNs / 1e6, stats.reconcileNs / 1e6);
+            if (stream != null) terrain += "CPU requests: terrain " + stats.pendingTerrainJobs
+                    + " / mesh " + stats.pendingMeshJobs + "\n";
             String lines = String.format(Locale.ROOT, """
                     %s | %d FPS | Frame %.2f ms
                     Player %.1f, %.1f, %.1f | Chunk %d, %d, %d

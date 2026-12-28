@@ -72,6 +72,14 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
             modelBatch = new ModelBatch();
             meshes = new ChunkMeshCache<>(world, radius, this::createMesh,
                     (position, failure) -> Gdx.app.error("WorldRenderer", "Could not dispose chunk mesh " + position, failure));
+            if (streaming != null) {
+                meshes.useJobs(streaming.jobs());
+                meshes.setJobPriority(position -> {
+                    boolean nearby = Math.abs(position.x() - statistics.chunkX) <= 1
+                            && Math.abs(position.z() - statistics.chunkZ) <= 1;
+                    return nearby || priorityFrustum == null || visibleForPriority(position) ? 1 : 3;
+                });
+            }
             rebuilds = new ChunkRebuildQueue(meshes.pendingWork(), GameConfig.MAX_MESH_REBUILDS_PER_FRAME,
                     GameConfig.MESH_REBUILD_BUDGET_NS, System::nanoTime, meshes::rebuild,
                     (position, failure) -> Gdx.app.error("WorldRenderer", "Could not rebuild chunk " + position, failure));
@@ -102,6 +110,21 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
 
     @Override
     public long uploadNs() { return meshes.uploadNs(); }
+
+    @Override
+    public boolean prefetch(ChunkPos position) {
+        return meshes.prefetch(position, voxels.dirtyRevision(position));
+    }
+
+    @Override
+    public boolean tryBuild(ChunkPos position) {
+        if (streaming == null || streaming.jobs() == null) {
+            build(position);
+            return true;
+        }
+        requireOpen();
+        return meshes.rebuild(position, voxels.dirtyRevision(position));
+    }
 
     private ChunkMesh createMesh(ChunkPos position, MeshData data) {
         return new ChunkMesh(data, position, voxels.bounds(), material, lighting, atlas);
@@ -184,6 +207,9 @@ public class WorldRenderer implements WorldLoadingTask.InitialMeshes {
         }
         statistics.recordWorld(voxels, meshes.meshCount(), available != 0 ? rebuilds : null,
                 meshes.pendingWork().getDirtyChunkCount());
+        statistics.pendingMeshJobs = meshes.pendingCpu();
+        statistics.pendingTerrainJobs = streaming == null ? 0 : streaming.pendingGeneration();
+        statistics.snapshotTotalNs = meshes.captureNs();
         statistics.geometryNs = meshes.geometryNs() - previousGeometry;
         statistics.uploadNs = meshes.uploadNs() - previousUpload;
         statistics.uploadFailures = meshes.uploadFailures() - previousUploadFailures;

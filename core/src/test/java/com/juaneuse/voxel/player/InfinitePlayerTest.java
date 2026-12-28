@@ -125,6 +125,38 @@ class InfinitePlayerTest {
         assertThat(control.respawnPending()).isTrue();
     }
 
+    @Test
+    void relocationWaitsForWorkerGeneratedSafetyColumnsAndResetsVelocity() throws InterruptedException {
+        var world = flat(64);
+        var jobs = new com.juaneuse.voxel.engine.jobs.CpuJobs(1, 4, 8);
+        try (jobs) {
+            var streaming = world.streaming();
+            streaming.useJobs(jobs);
+            awaitWorkerSafety(world, -160, -160);
+            var player = new Player(-160, -9, -160);
+            var controller = new PlayerController(player, world);
+            controller.update(1, 0, 1, 0, true);
+            assertThat(controller.respawnPending()).isTrue();
+            assertThat(controller.tryRespawn(0)).isFalse();
+            awaitWorkerSafety(world, .5, .5);
+            assertThat(controller.tryRespawn(.016)).isTrue();
+            controller.update(1.0 / 60, 0, 0, 0, false);
+            assertThat(player.isGrounded()).isTrue();
+            assertThat(player.y()).isEqualTo(12);
+            streaming.close();
+        }
+        assertThat(jobs.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+    }
+
+    private static void awaitWorkerSafety(World world, double x, double z) {
+        long start = System.nanoTime();
+        while (!world.safetyReadyAt(x, z) && System.nanoTime() - start < 5_000_000_000L) {
+            world.streaming().update(x, z);
+            Thread.yield();
+        }
+        assertThat(world.safetyReadyAt(x, z)).isTrue();
+    }
+
     private static PlayerController fallingAtDistantFocus(World world) {
         prepareSafety(world, -160, -160);
         var control = new PlayerController(new Player(-160, -9, -160), world);

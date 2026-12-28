@@ -1,5 +1,6 @@
 package com.juaneuse.voxel;
 
+import com.juaneuse.voxel.engine.jobs.CpuJobs;
 import java.util.function.Supplier;
 
 import com.badlogic.gdx.Application.ApplicationType;
@@ -13,7 +14,16 @@ import com.juaneuse.voxel.screen.MenuSkin;
 
 /** Application lifetime and screen changes at frame boundaries. */
 public final class Main extends Game {
+    private CpuJobs jobs;
     private MenuSkin ui;
+
+    public CpuJobs jobs() {
+        int workers = Integer.getInteger("stratawild.cpuWorkers", 1);
+        if (workers == 0) return null;
+        if (jobs == null) jobs = new CpuJobs(workers, 16, 32);
+        jobs.checkHealth();
+        return jobs;
+    }
     private Supplier<? extends Screen> pending;
     private boolean backgrounded;
     private boolean drawable;
@@ -52,6 +62,7 @@ public final class Main extends Game {
 
     @Override
     public void render() {
+        if (jobs != null) jobs.checkHealth();
         if (backgrounded || !drawable || disposed) return;
         if (pending != null) {
             var next = pending;
@@ -117,6 +128,7 @@ public final class Main extends Game {
         disposed = true;
         pending = null;
         Throwable failure = retireScreen();
+        if (jobs != null) jobs.close();
         if (isAndroid()) {
             failure = GraphicsDisposal.release(failure, () -> Gdx.input.setCatchKey(Input.Keys.BACK, false));
         }

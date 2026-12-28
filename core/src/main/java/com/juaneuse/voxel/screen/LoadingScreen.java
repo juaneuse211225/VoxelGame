@@ -38,6 +38,7 @@ final class LoadingScreen extends MenuScreen {
                     (world, renderer, spawn) -> new GameScreen(game, settings, world, renderer, spawn),
                     GameConfig.LOAD_COLUMNS_PER_FRAME, GameConfig.LOAD_MESHES_PER_FRAME,
                     GameConfig.LOAD_BUDGET_NS, System::nanoTime);
+            if (settings.infinite()) task.useJobs(game.jobs());
             var panel = card();
             panel.defaults().width(380).left().padBottom(8);
             panel.add(label(GameConfig.TITLE, "accent", 2.4f)).padBottom(16).row();

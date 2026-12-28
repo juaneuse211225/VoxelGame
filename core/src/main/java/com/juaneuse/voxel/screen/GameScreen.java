@@ -257,6 +257,7 @@ final class GameScreen extends ScreenAdapter {
         failure = GraphicsDisposal.release(failure, overlay);
         var renderer = worldRenderer;
         worldRenderer = null;
+        if (world != null && world.streaming() != null) world.streaming().close();
         world = null;
         player = null;
         controller = null;

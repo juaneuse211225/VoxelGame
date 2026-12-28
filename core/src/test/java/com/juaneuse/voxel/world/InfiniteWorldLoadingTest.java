@@ -68,6 +68,35 @@ class InfiniteWorldLoadingTest {
         assertThat(meshes.disposals).isOne();
     }
 
+    @Test
+    void cancelsLoadingWithWorkersAndTransfersOnlyTheNextSessionsResources() {
+        var pool = new com.juaneuse.voxel.engine.jobs.CpuJobs(1, 4, 8);
+        try {
+            var cancelled = task(new Meshes(false));
+            cancelled.useJobs(pool);
+            cancelled.update();
+            cancelled.update();
+            cancelled.dispose();
+            assertThatThrownBy(cancelled::takeSession).isInstanceOf(IllegalStateException.class);
+
+            var next = task(new Meshes(false));
+            next.useJobs(pool);
+            long start = System.nanoTime();
+            while (next.stage() != WorldLoadingTask.Stage.READY) {
+                next.update();
+                if (System.nanoTime() - start > 10_000_000_000L) throw new AssertionError("Loading stalled");
+                Thread.yield();
+            }
+            var session = next.takeSession();
+            next.dispose();
+            assertThat(session.world.streaming().safetyReady()).isTrue();
+            assertThat(session.meshes.disposals).isZero();
+            session.world.streaming().close();
+            session.dispose();
+            assertThat(session.meshes.disposals).isOne();
+        } finally { pool.close(); }
+    }
+
     private static void advanceToMeshes(WorldLoadingTask<Meshes, Session> task) {
         for (int i = 0; i < 128 && task.stage() != WorldLoadingTask.Stage.MESHES; i++) task.update();
         assertThat(task.stage()).isEqualTo(WorldLoadingTask.Stage.MESHES);
