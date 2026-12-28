@@ -247,9 +247,9 @@ if (request != null && request.ready()) {
 }
 ```
 
-### Desktop comparison
+### Historical Sprint 11.6 desktop comparison
 
-Run `./gradlew :lwjgl3:streamingBenchmark --max-workers=1` with a desktop display. The runner creates six independent sessions in synchronous, one-worker and two-worker order, twice. It uses seed 742019, balanced radii, a 960×540 window, VSync disabled, a 120 FPS cap and a 384 MiB Java heap limit. Each session has 60 warm-up frames and 480 sampled frames. The fixed camera route crosses zero, edits terrain, turns back and returns to the origin. CPU-observed upload durations include driver calls. Work totals include warm-up; heap values are sampled.
+The benchmark at commit `671ab3e` created six independent sessions in synchronous, one-worker and two-worker order, twice. It uses seed 742019, balanced radii, a 960×540 window, VSync disabled, a 120 FPS cap and a 384 MiB Java heap limit. Each session has 60 warm-up frames and 480 sampled frames. The fixed camera route crosses zero, edits terrain, turns back and returns to the origin. CPU-observed upload durations include driver calls. Work totals include warm-up; heap values are sampled.
 
 | Second run on AMD 3020e / Vega 3 | Synchronous | One worker | Two workers |
 |---|---:|---:|---:|
@@ -263,3 +263,48 @@ Run `./gradlew :lwjgl3:streamingBenchmark --max-workers=1` with a desktop displa
 | Sampled peak heap (MiB) | 31.1 | 32.9 | 33.5 |
 
 One worker leaves more CPU capacity for the game and reduces measured owner-thread work. The samples do not establish an improvement to tail latency. Snapshot capture still consumed 196.0 ms in the one-worker run. Pool statistics expose cumulative queue wait, CPU job wall durations, cancellations, failures and peak admitted work. The one-worker run completed 288 columns and 535 mesh jobs, with 50.4 and 400.6 ms of aggregate worker execution respectively. Queue wait summed to 227.6 ms across jobs. It peaked at six admitted jobs; ten were cancelled and none failed. The JVM reported three collections taking 25 ms in aggregate, compared with three taking 15 ms in synchronous mode and two taking 14 ms with two workers. These are JVM collection statistics. GPU execution time and physical Android performance were not measured. The scripted route exercises world loading, streaming, editing, mesh upload and teardown; respawn and cancellation are covered separately in automated tests.
+
+### Queued priorities and diagnostics (Sprint 12.1)
+
+A request keeps its handle and insertion order while queued. The same pool monitor protects reprioritization and dequeue. When the streaming focus changes, retained terrain requests move into or out of the safety priority class. Each mesh reconciliation also refreshes priorities for outstanding requests using the current render focus and frustum. Running jobs finish normally. The oldest-job turn and both admission limits still apply. Results must pass the existing residency and revision checks before publication.
+
+| Scope | Meaning |
+|---|---|
+| Streaming update | `acceptedRequests` counts admitted jobs or synchronous starts. `completedGenerations` counts successful generation results received by the owner. Generation failures, installation attempts, installed columns, installation failures and focus-driven cancellations are separate. Integration of an old request can produce one installation and zero new admissions. |
+| Render observation | F3 shows owner-thread rebuild elapsed time and CPU-observed upload duration. Geometry elapsed is the difference between successive samples of session geometry time. Worker duration is credited at completion, including work finished between frames. |
+| Session | The stream owns a job accounting scope shared with its renderer. Worker terrain and geometry durations include cancelled or failed execution. Wait time accrues at dispatch. Queued, running and ready counts are instantaneous. Cancellation and failure counts are cumulative. Late completion continues to charge the submitting session. Snapshot capture and column installation are measured on the owner. The loading log separates stage time from geometry and upload durations. |
+| Application | `CpuJobs.statistics()` covers every session using that pool, including closing sessions. F3 reads detailed session statistics only when refreshing its text. |
+
+All durations use monotonic elapsed time. Worker durations can overlap each other and the frame. Installation and upload are components of owner-thread work. Adding these measurements would double-count elapsed time. The synchronous path times the same generator and mesher on the owner.
+
+Run `./gradlew :lwjgl3:streamingBenchmark --max-workers=1` on a desktop display. It runs two sessions per mode (synchronous, one and two workers), with seed 742019, balanced radii, 960×540, VSync off and a 120 FPS cap. It reports loading, 60 warm-up frames and 480 exploration frames separately. Each phase takes differences of cumulative counters at its boundaries and resets its own work totals. Frame percentiles use presentation intervals for the 480 exploration frames, including the interval after the final draw. All modes follow the same camera positions and edit schedule. Each requested edit checks availability, chooses a different block ID and reads back the result. Exploration requires 30 verified edits. An unavailable target aborts that run. Differences in completed work are reported alongside timing because the route ends on a fixed frame, even with pending work.
+
+On the AMD 3020e / Radeon Vega 3 desktop, the second repetition of Sprint 12.1 produced:
+
+| Exploration unless specified | Synchronous | One worker | Two workers |
+|---|---:|---:|---:|
+| Initial loading / warm-up (ms) | 1130.7 / 508.3 | 1149.1 / 508.4 | 1181.0 / 528.0 |
+| FPS / frame P50 (ms) | 120.0 / 8.33 | 120.0 / 8.33 | 120.0 / 8.33 |
+| Frame P95 / P99 / maximum (ms) | 8.43 / 9.58 / 11.49 | 8.61 / 10.25 / 15.54 | 8.59 / 9.40 / 12.26 |
+| Owner-thread residency and rebuild work (ms) | 792.9 | 346.1 | 340.0 |
+| Generation / geometry elapsed (ms) | 21.2 / 587.7 | 35.4 / 277.5 | 31.8 / 273.3 |
+| Snapshot / installation / observed upload (ms) | 0 / 7.9 / 95.2 | 135.1 / 9.6 / 82.7 | 137.8 / 7.9 / 64.1 |
+| Installed columns / published mesh results including empty | 213 / 713 | 204 / 412 | 204 / 412 |
+| Worker columns / worker meshes completed | — | 207 / 423 | 207 / 422 |
+| Queue wait (ms, summed) / cancelled jobs | — | 177.9 / 13 | 142.6 / 10 |
+| Peak resident columns / active meshes | 90 / 101 | 89 / 101 | 89 / 101 |
+| Sampled heap peak (MiB) / collections / collection time (ms) | 34.1 / 3 / 13 | 33.9 / 2 / 15 | 34.1 / 2 / 6 |
+
+All six runs verified 30 exploration edits and four warm-up edits. Worker failures were zero. FPS was capped in every run. Publishing fewer mesh results over the same route affects any comparison of total owner work. Results retained at an interval boundary may be consumed in the following phase. The heap sample is taken every 30 gameplay frames. The JVM collection counts and collection times come from its management beans.
+
+Verification on this revision passed 256 engine and 88 core cases, desktop compilation, and Android debug assembly. Android runtime and device-specific frame times remain unverified.
+
+For a comparable baseline, the same phase boundaries, camera path, verified edits and frame sampler were run against an isolated copy of `671ab3e`. Only counters available in both revisions are compared. The second reference repetition gave:
+
+| Reference exploration | Synchronous | One worker | Two workers |
+|---|---:|---:|---:|
+| Initial load (ms) | 1133.1 | 1157.9 | 1149.3 |
+| Owner work (ms) | 809.9 | 314.0 | 320.5 |
+| Frame P95 / P99 / maximum (ms) | 8.60 / 10.49 / 15.49 | 8.62 / 9.62 / 10.34 | 8.61 / 9.54 / 10.17 |
+
+With one worker, the two owner-work observations were 392.5 and 314.0 ms on the reference and 413.9 and 346.1 ms on Sprint 12.1. The second run completed 421 reference mesh jobs versus 423 with dynamic priorities. These short capped runs show higher observed owner work in this mode. They cannot isolate the cost of instrumentation, changing scheduling order, driver calls or run-to-run variation. One worker remains the default.
