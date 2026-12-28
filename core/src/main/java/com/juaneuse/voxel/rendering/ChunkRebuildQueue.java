@@ -116,8 +116,8 @@ final class ChunkRebuildQueue {
                 if (rebuild.run(selected, selectedRevision)) {
                     world.acknowledgeChunk(selected, selectedRevision);
                     successes++;
+                    retries.remove(selected);
                 }
-                retries.remove(selected);
             } catch (RuntimeException failure) {
                 failures++;
                 Retry previous = retries.get(selected);

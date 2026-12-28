@@ -190,6 +190,20 @@ class ChunkRebuildQueueTest {
         assertThat(logged).containsExactly(pos(0), pos(0));
     }
 
+    @Test
+    void schedulingAnotherCpuAttemptPreservesBackoffUntilPublication() {
+        dirty(0);
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var queue = new ChunkRebuildQueue(world, 1, 100, now::get, (p, revision) -> {
+            if (attempts.incrementAndGet() % 2 == 0) throw new IllegalStateException("upload failed");
+            return false; // CPU work submitted. No replacement published yet.
+        }, (p, failure) -> logged.add(p));
+        for (int frame = 0; frame < 40; frame++) runFrame(queue);
+        assertThat(attempts.get()).isEqualTo(4);
+        assertThat(logged).containsExactly(pos(0));
+        assertThat(world.getDirtyChunkCount()).isOne();
+    }
+
     private static void runFrame(ChunkRebuildQueue queue) {
         queue.runFrame(0, 0, 0, p -> false);
     }
