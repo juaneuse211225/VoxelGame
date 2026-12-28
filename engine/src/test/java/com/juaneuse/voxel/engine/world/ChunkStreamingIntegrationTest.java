@@ -111,7 +111,7 @@ class ChunkStreamingIntegrationTest {
         assertThat(trip.controller.statistics().pendingRemovals()).isZero();
         assertThat(trip.world.getDirtyChunkCount()).isZero();
         trip.update(-9, -9);
-        assertThat(trip.controller.statistics().generationAttempts()).isZero();
+        assertThat(trip.controller.statistics().acceptedRequests()).isZero();
         assertThat(trip.controller.statistics().removalAttempts()).isZero();
         trip.report();
     }
@@ -167,7 +167,7 @@ class ChunkStreamingIntegrationTest {
             controller.update(x * SIZE, z * SIZE);
             timings.add(System.nanoTime() - start);
             var stats = controller.statistics();
-            generated += stats.generatedColumns();
+            generated += stats.installedColumns();
             removed += stats.removedColumns();
             peakGeneration = Math.max(peakGeneration, stats.missingTargetColumns());
             peakRemoval = Math.max(peakRemoval, stats.pendingRemovals());
