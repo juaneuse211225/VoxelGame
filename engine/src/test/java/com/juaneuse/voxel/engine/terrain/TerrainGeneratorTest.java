@@ -4,6 +4,7 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 
 import com.juaneuse.voxel.engine.mesh.ChunkMesher;
+import com.juaneuse.voxel.engine.mesh.ChunkSnapshot;
 import com.juaneuse.voxel.engine.physics.Aabb;
 import com.juaneuse.voxel.engine.physics.VoxelCollider;
 import com.juaneuse.voxel.engine.raycast.VoxelRaycaster;
@@ -185,6 +186,10 @@ class TerrainGeneratorTest {
             for (int y = 0; y < world.getChunksY(); y++) {
                 for (int x = 0; x < world.getChunksX(); x++) {
                     var mesh = ChunkMesher.build(world, x, y, z);
+                    var isolated = new ChunkSnapshot(world, new ChunkPos(x, y, z)).build();
+                    assertThat(isolated.vertices()).isEqualTo(mesh.vertices());
+                    assertThat(isolated.indices()).isEqualTo(mesh.indices());
+                    assertThat(isolated.faceTextures()).isEqualTo(mesh.faceTextures());
                     for (float value : mesh.vertices()) {
                         int bits = Float.floatToRawIntBits(value);
                         for (int shift = 24; shift >= 0; shift -= 8) {

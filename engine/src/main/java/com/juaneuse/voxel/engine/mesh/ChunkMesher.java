@@ -35,6 +35,7 @@ public final class ChunkMesher {
         int cell = 0;
         int faceCount = 0;
         for (int z = 0; z < depth; z++) {
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
             for (int y = 0; y < height; y++) {
                 for (int x = 0; x < width; x++) {
                     int mask = visibleFaces(world, originX + startX + x, originY + startY + y, originZ + startZ + z);
