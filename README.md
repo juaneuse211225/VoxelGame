@@ -83,7 +83,7 @@ Create `ChunkStreamingController(world, terrainSettings, streamingSettings)` on 
 
 `StreamingSettings.DEFAULT` loads a radius of 4, retains a radius of 5 and gives priority to a safety radius of 1. All radii use Chebyshev distance. Missing columns load from nearest to farthest, with the focus first. Resident columns outside retention are removed from farthest to nearest. Both orders break ties by ascending X and then Z. Only focus-column changes rebuild the target. Requests and retry entries that fall outside their active regions are discarded.
 
-The default update allows one generation attempt and two removal attempts under a shared 4 ms cooperative budget. The clock includes selection and scheduling. The first eligible operation can start after selection, and an indivisible operation may overrun the budget. Work alternates when both kinds are eligible. At capacity, cleanup comes first. The hard limit is `(2 × retention radius + 1)²`, which is **121** at the default setting, including during rapid transitions. Distant columns can occupy part of that limit while cleanup catches up. Supported radii run from 0 through 16 with safety ≤ load ≤ retention. Each operation limit is between 1 and 64, and the nanosecond budget must be positive. The retention region must fit the world's represented slot capacity.
+The default streaming update can submit one generation request, install one completed column and attempt two removals within the same 4 ms cooperative budget. In synchronous mode generation and installation are one operation. The clock includes selection and scheduling. The first eligible operation can start after selection, and an indivisible operation may overrun the budget. Work alternates when both kinds are eligible. At capacity, cleanup comes first. The hard limit is `(2 × retention radius + 1)²`, which is **121** at the default setting, including during rapid transitions. Distant columns can occupy part of that limit while cleanup catches up. Supported radii run from 0 through 16 with safety ≤ load ≤ retention. Each operation limit is between 1 and 64, and the nanosecond budget must be positive. The retention region must fit the world's represented slot capacity.
 
 `statistics()` reports focus, terrain readiness, pending work, attempt and failure counts, duration, peak residency and retained edits. Unloaded target columns remain `UNAVAILABLE`. Available empty space remains air. Recoverable failures leave the operation eligible for retry eight updates later if relevant, and `lastFailure()` exposes the cause from the latest update. Other eligible work continues. Fatal errors propagate. Session edits survive streaming and can grow with the number of modified cells.
 
@@ -118,7 +118,7 @@ Run `./gradlew :lwjgl3:run --max-workers=1` to check loading, F3, traversal, pau
 Desktop **F3** toggles a debug overlay. It starts hidden. Set `ANDROID_DEBUG_OVERLAY` in [GameConfig.java](core/src/main/java/com/juaneuse/voxel/core/GameConfig.java) and rebuild to show it on Android.
 
 - `CHUNK_FRUSTUM_CULLING` controls whether the renderer skips meshes outside the camera frustum. It uses a cached world-space box per mesh and keeps intersecting chunks. Voxel data, simulation and GPU meshes remain resident when culled.
-- Loading generates terrain and uploads meshes incrementally on the render thread. During play, `MAX_MESH_REBUILDS_PER_FRAME` and `MESH_REBUILD_BUDGET_NS` default to two attempts and four milliseconds. A rebuild already in progress can exceed the budget. A reserved mesh turn may start one rebuild after mandatory cleanup uses the remaining budget.
+- Infinite-world loading submits terrain and mesh computation to the CPU pool. The render thread captures snapshots, installs terrain and uploads meshes incrementally. During play, `MAX_MESH_REBUILDS_PER_FRAME` and `MESH_REBUILD_BUDGET_NS` default to two attempts and four milliseconds. A rebuild already in progress can exceed the budget. A reserved mesh turn may start one rebuild after mandatory cleanup uses the remaining budget.
 - Rebuilds prefer nearby chunks by squared distance to their centers, and prefer visible chunks within the same distance band. Equal distances use chunk coordinates. Every fourth attempt takes the oldest eligible entry. The world owns pending entries and repeated edits update the same entry. Recoverable failures retain the old mesh and retry after 15, 30, 60 and then at most 120 frames between attempts. An upload that reports `GL_OUT_OF_MEMORY` leaves its revision pending and stops retries for that revision until an edit or renewed residency makes the chunk eligible again. JVM memory exhaustion propagates. Obsolete meshes are retired even when a removal notification is missed, using their residency identity.
 
 **Frame** is the backend's frame interval and **FPS** its sampled frame rate. **Chunk slots** counts represented slots, **Allocated** counts instantiated voxel chunks including cleared ones, and **Meshes** counts active nonempty meshes. **Submitted** and **Culled** partition them for the current view. Submitted vertices and triangles describe submitted geometry. **Pending** counts work eligible by render distance, including first builds and retries. **Attempts**, **Done**, **Failed**, **Rebuild**, **Residency** and **Removed meshes** cover the current frame. The removal total covers the renderer's lifetime and includes replacements. Rebuild time includes selection, construction, upload and cleanup. The CPU geometry and upload timers are subsets of it. Upload timing includes CPU-side preparation and submitting buffer commands. Residency time covers streaming, eviction and cache reconciliation. Pending stream counts refer to the last streaming focus, and a skipped update is labeled explicitly. Java heap shows sampled JVM used and committed memory. The sampled heap peak and active-mesh peak are session counters.
@@ -218,4 +218,48 @@ Each module writes its HTML report to `build/reports/tests/test/index.html` and 
 
 ## Scope and limitations
 
-One world-loading or mesh-upload operation can exceed its cooperative time target. Loading, simulation and OpenGL run on the application thread. Persistence, floating-origin rendering and Android context-restoration verification on a device remain pending.
+One world-loading or mesh-upload operation can exceed its cooperative time target. Loading coordination, simulation and OpenGL run on the application thread. Persistence, floating-origin rendering and Android context-restoration verification on a device remain pending.
+
+## CPU jobs and infinite-world rendering
+
+The application creates one pool lazily and shares it across successive infinite sessions. The default uses one named platform worker. On desktop use `JAVA_TOOL_OPTIONS=-Dstratawild.cpuWorkers=0 ./gradlew :lwjgl3:run --max-workers=1` for the synchronous reference, or choose 1–4 workers. Finite development worlds retain their original path. Android uses the same ordinary Java threads, monitors and interrupts.
+
+The world thread determines generation priorities, records the request and installs completed columns after checking the active target and resident capacity. Edits are restored during installation. Physics sees an unavailable column until publication. Initial loading and respawn wait for published terrain. Pausing suspends owner-thread integration. Already admitted work may finish while paused.
+
+The render thread checks admission before sampling a chunk and its six face neighbors. Each snapshot uses an 18³ short array (11,664 bytes of cell payload) to distinguish air, unsigned IDs and unavailable cells. The existing mesher consumes that snapshot on a worker. The session owns the request handle, residency identity and expected revision. Only the render thread can upload, replace and dispose meshes or acknowledge a result. Eviction and session closure cancel affected handles. Failed uploads preserve dirty work and the existing backoff policy.
+
+Admission counts queued, executing and unconsumed jobs. The defaults are 16 queued and 32 total with half reserved per workload. Lower numeric priorities run first: safety terrain, visible or nearby meshes, other target terrain, then other meshes. Every fourth dispatch serves the oldest queued job. Saturation defers submission. The limits bound task counts. At height 64, a complete generated column can own four 4096-byte voxel arrays (16 KiB of voxel payload). Each emitted mesh face adds four 8-float vertices, six 16-bit indices and one texture reference. A result with 12,288 faces therefore retains about 1.64 MiB of vertex and index payload, plus its references and array headers. Temporary buffers, driver resources and retained edits are additional costs. Edits can grow throughout a session.
+
+Submission and completion use the same monitor for memory visibility. A running job owns its input until it returns. Cancellation discards publication and requests interruption. Algorithms check interruption between slabs. A non-cooperative computation retains its slot until it exits. Session cleanup cancels handles; application shutdown closes the pool without waiting on the render thread. Tools may use bounded `awaitTermination`. Ordinary failures surface on consumption. A worker JVM error stops scheduling and is rethrown by the pool health check.
+
+Example for an owner-thread mesh producer (keep the handle between updates):
+
+```java
+if (request == null && jobs.available(CpuJobs.Kind.MESH)) {
+    var snapshot = new ChunkSnapshot(world, position);
+    request = jobs.submit(CpuJobs.Kind.MESH, 1, snapshot::build);
+}
+if (request != null && request.ready()) {
+    var completed = request;
+    request = null;
+    var geometry = completed.take();
+    // Check session, residency and revision before publishing geometry on this thread.
+}
+```
+
+### Desktop comparison
+
+Run `./gradlew :lwjgl3:streamingBenchmark --max-workers=1` with a desktop display. The runner creates six independent sessions in synchronous, one-worker and two-worker order, twice. It uses seed 742019, balanced radii, a 960×540 window, VSync disabled, a 120 FPS cap and a 384 MiB Java heap limit. Each session has 60 warm-up frames and 480 sampled frames. The fixed camera route crosses zero, edits terrain, turns back and returns to the origin. CPU-observed upload durations include driver calls. Work totals include warm-up; heap values are sampled.
+
+| Second run on AMD 3020e / Vega 3 | Synchronous | One worker | Two workers |
+|---|---:|---:|---:|
+| Initial loading (ms) | 1129 | 1149 | 1149 |
+| FPS | 120.0 | 120.0 | 120.0 |
+| Frame P50 / P95 (ms) | 8.33 / 8.49 | 8.33 / 8.37 | 8.33 / 8.38 |
+| Frame P99 / maximum (ms) | 9.62 / 13.05 | 9.14 / 14.97 | 9.80 / 10.60 |
+| Owner-thread residency and rebuild work (ms, accumulated) | 940.1 | 338.6 | 357.0 |
+| CPU-observed upload (ms, accumulated) | 79.5 | 58.3 | 63.6 |
+| Peak resident columns / active meshes | 90 / 101 | 89 / 101 | 89 / 101 |
+| Sampled peak heap (MiB) | 31.1 | 32.9 | 33.5 |
+
+One worker leaves more CPU capacity for the game and reduces measured owner-thread work. The samples do not establish an improvement to tail latency. Snapshot capture still consumed 196.0 ms in the one-worker run. Pool statistics expose cumulative queue wait, CPU job wall durations, cancellations, failures and peak admitted work. The one-worker run completed 288 columns and 535 mesh jobs, with 50.4 and 400.6 ms of aggregate worker execution respectively. Queue wait summed to 227.6 ms across jobs. It peaked at six admitted jobs; ten were cancelled and none failed. The JVM reported three collections taking 25 ms in aggregate, compared with three taking 15 ms in synchronous mode and two taking 14 ms with two workers. These are JVM collection statistics. GPU execution time and physical Android performance were not measured. The scripted route exercises world loading, streaming, editing, mesh upload and teardown; respawn and cancellation are covered separately in automated tests.
