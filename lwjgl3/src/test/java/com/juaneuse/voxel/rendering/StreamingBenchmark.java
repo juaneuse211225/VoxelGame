@@ -62,10 +62,10 @@ public final class StreamingBenchmark extends ApplicationAdapter {
                 b.collected-a.collected, b.collectionMs-a.collectionMs);
         baseline = b;
         phaseStart = end;
-        mainNs = heap = 0;
+        mainNs = reconcileNs = heap = 0;
         edits = peakColumns = peakMeshes = peakQueued = peakResults = 0;
     }
-    private long started, lastFrame, mainNs, heap;
+    private long started, lastFrame, mainNs, reconcileNs, heap;
     private final long[] intervals = new long[480];
 
     public static void main(String[] args) {
@@ -96,7 +96,7 @@ public final class StreamingBenchmark extends ApplicationAdapter {
         baseline = counters();
         phaseStart = started = System.nanoTime();
         frame = edits = peakColumns = peakMeshes = peakQueued = peakResults = 0;
-        mainNs = heap = 0;
+        mainNs = reconcileNs = heap = 0;
     }
 
     public void render() {
@@ -154,6 +154,7 @@ public final class StreamingBenchmark extends ApplicationAdapter {
         var stats = renderer.statistics();
         peakColumns = Math.max(peakColumns, stats.streaming.residentColumns());
         peakMeshes = Math.max(peakMeshes, stats.activeMeshes);
+        reconcileNs += stats.reconcileNs;
         mainNs += stats.residencyNs + stats.rebuildNs;
 
         if (frame % 30 == 0) {
@@ -174,9 +175,9 @@ public final class StreamingBenchmark extends ApplicationAdapter {
         double sum = 0;
         for (long interval : intervals) sum += interval;
         System.out.printf(Locale.ROOT, "workers=%d run=%d exploration fps=%.1f p50/p95/p99/maxMs=%.2f/%.2f/%.2f/%.2f "
-                + "peakColumns=%d meshes=%d queue=%d results=%d heapMiB=%.1f%n",
+                + "reconcileMs=%.1f peakColumns=%d meshes=%d queue=%d results=%d heapMiB=%.1f%n",
                 run%3,run,480e9/sum,intervals[239]/1e6,intervals[455]/1e6,intervals[475]/1e6,
-                intervals[479]/1e6,peakColumns,peakMeshes,peakQueued,peakResults,heap/1048576.);
+                intervals[479]/1e6,reconcileNs/1e6,peakColumns,peakMeshes,peakQueued,peakResults,heap/1048576.);
         reportPhase("exploration", now);
         dispose();
         betweenSessions = true;
