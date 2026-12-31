@@ -76,7 +76,9 @@ final class ChunkMeshCache<M extends Disposable> implements Disposable {
     void synchronize(ChunkColumnPos focus, Consumer<ChunkPos> discardRetry) {
         evict(focus, discardRetry);
         if (focus != null) world.forEachAllocatedChunk(track);
-        requests.forEach((position, request) -> request.handle.reprioritize(priority.applyAsInt(position)));
+        requests.forEach((position, request) -> {
+            if (!request.handle.hasStarted()) request.handle.reprioritize(priority.applyAsInt(position));
+        });
     }
 
     void evict(ChunkColumnPos focus, Consumer<ChunkPos> discardRetry) {

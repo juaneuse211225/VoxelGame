@@ -48,6 +48,8 @@ class AsyncWorldIntegrationTest {
             long completedGeometry = probe.take();
             assertThat(completedGeometry).isPositive();
             assertThat(fixture.cache.geometryNs()).isEqualTo(completedGeometry);
+            fixture.cache.setJobPriority(p -> { throw new AssertionError("Completed mesh was reprioritized"); });
+            fixture.focus(column);
             fixture.frame(0, 0, 0);
             assertThat(world.dirtyRevision(position)).isZero();
             assertThat(fixture.created).hasSize(1);

@@ -47,7 +47,11 @@ public final class CpuJobs implements AutoCloseable {
         private T value;
         private Throwable failure;
         private Thread worker;
-        private boolean started, done, discarded;
+        private volatile boolean started;
+        private boolean done, discarded;
+
+        /** A started handle can never return to the queue. Dispatch may race a false reading. */
+        public boolean hasStarted() { return started; }
 
         private Handle(Scope scope, Kind kind, int priority, Supplier<T> task) {
             this.scope = scope;
