@@ -308,3 +308,35 @@ For a comparable baseline, the same phase boundaries, camera path, verified edit
 | Frame P95 / P99 / maximum (ms) | 8.60 / 10.49 / 15.49 | 8.62 / 9.62 / 10.34 | 8.61 / 9.54 / 10.17 |
 
 With one worker, the two owner-work observations were 392.5 and 314.0 ms on the reference and 413.9 and 346.1 ms on Sprint 12.1. The second run completed 421 reference mesh jobs versus 423 with dynamic priorities. These short capped runs show higher observed owner work in this mode. They cannot isolate the cost of instrumentation, changing scheduling order, driver calls or run-to-run variation. One worker remains the default.
+
+### Snapshot capture (Sprint 12.2)
+
+An interior snapshot reads 4,096 central samples and 1,536 face samples. The original loop converted global coordinates and traversed column/chunk storage for each individual sample. The one-column cache could avoid a map lookup on a hit, but each hit still looked up a vertical chunk. The snapshot now clips each X row against the envelope using long arithmetic. An infinite world resolves its column and vertical chunk once per contiguous portion of that row. A known-empty span is filled with air and a missing column with the unavailable sentinel. Allocated chunks widen their private bytes to unsigned values directly in the destination. The destination belongs to the caller; readers must never retain it. Other voxel sources inherit the scalar implementation of `VoxelAccess.copyRow`.
+
+Capture still takes place on the world thread and publishes the same 18³ short array to the worker. Array payload is 11,664 bytes per snapshot. Row copying needs no temporary arrays. The unsigned conversion precludes a direct byte-to-short arraycopy. Bounds clipping preserves air outside the integer grid and above partial-height terrain. The original face-only policy still leaves unsampled padded edges and corners unavailable.
+
+For the CPU-only comparison compile the engine, then run the source launcher with JDK 21:
+
+```sh
+./gradlew :engine:classes --max-workers=1
+java -Xmx128m -cp engine/build/classes/java/main engine/src/test/java/com/juaneuse/voxel/engine/mesh/SnapshotBenchmark.java
+java -Xmx128m -cp engine/build/classes/java/main engine/src/test/java/com/juaneuse/voxel/engine/mesh/SnapshotBenchmark.java scalar
+```
+
+Each round publishes 2,400 independent snapshots across 12 sparsely edited columns. Discarding the first round, the original revision took 265.1–277.8 ms; bulk reads took 79.1–83.3 ms on the same machine. Timing assertions are excluded from the regression suite. The desktop benchmark additionally reports accumulated cache reconciliation time, already included in owner-thread residency work.
+
+The Sprint 12.1 OpenGL workload was repeated on the AMD 3020e / Vega 3 with seed 742019, the same route, edit checks, resolution and frame cap. Each cell below gives reference commit `f44780a` followed by Sprint 12.2, for the second exploration repetition.
+
+| Observed over 480 frames | Synchronous | One worker | Two workers |
+|---|---:|---:|---:|
+| Capture (ms) | 0 → 0 | 159.8 → 37.4 | 155.7 → 39.6 |
+| Owner work (ms) | 900.8 → 908.8 | 329.2 → 204.3 | 341.7 → 243.8 |
+| Reconciliation (ms) | 21.7 → 21.0 | 29.3 → 28.8 | 28.8 → 28.8 |
+| Peak sampled Java heap (MiB) | 30.0 → 33.1 | 33.8 → 32.4 | 34.3 → 34.1 |
+| JVM collections / collection ms | 3/16 → 3/20 | 2/10 → 2/15 | 2/9 → 2/19 |
+| Installed columns / published mesh results | 213/715 → 213/714 | 204/414 → 204/414 | 204/413 → 204/412 |
+| Frame P99 / maximum (ms) | 9.84/15.13 → 10.03/15.47 | 9.75/10.55 → 9.38/11.01 | 9.99/10.23 → 9.89/12.35 |
+
+With one worker the first repetition also reduced capture, from 146.4 to 39.9 ms. Initial load in the second repetition took 1146.0 and 1146.5 ms respectively. All runs verified 30 exploration edits. The heap samples include other JVM allocations. Two short runs do not establish improvements to GC or worst-frame latency.
+
+A diagnostic counter in the reference checkout recorded 742 and 734 mesh priority evaluations across the two one-worker sessions. In each case the handle had already left the queue. Reconciliation now checks the monotonic, volatile started flag before calculating priority or acquiring the scheduler monitor. A dispatch racing this check still goes through the synchronized priority update. A regression test exercises both queued promotion and skipped priority evaluation after completion. The broader residency scan remains necessary for missed removals. Its aggregate timing showed little change. The engine and core suites passed 348 cases; Android debug assembly and the desktop OpenGL workload completed. Physical Android performance remains unmeasured.
