@@ -58,6 +58,25 @@ public final class InfiniteVoxelWorld implements VoxelWorld, ChunkedVoxelAccess 
     }
 
     @Override
+    public void copyRow(int x, int y, int z, int length, short[] output, int offset) {
+        int copied = 0;
+        while (copied < length) {
+            int globalX = Math.addExact(x, copied);
+            int localX = local(globalX);
+            int count = Math.min(length - copied, SIZE - localX);
+            ChunkColumn column = findColumn(chunk(globalX), chunk(z));
+            Chunk data = column == null ? null : column.chunkAt(chunk(y));
+            if (data == null) {
+                short value = (short) (column == null ? UNAVAILABLE : AIR_ID);
+                java.util.Arrays.fill(output, offset + copied, offset + copied + count, value);
+            } else {
+                data.copyRow(localX, local(y), local(z), count, output, offset + copied);
+            }
+            copied += count;
+        }
+    }
+
+    @Override
     public void setBlockId(int x, int y, int z, byte id) {
         if (y < 0 || y >= height) {
             return;

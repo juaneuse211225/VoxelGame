@@ -14,6 +14,11 @@ public interface VoxelAccess {
      */
     int sample(int x, int y, int z);
 
+    /** Copy consecutive X samples inside the world envelope into caller-owned storage. Implementations must never retain the destination. */
+    default void copyRow(int x, int y, int z, int length, short[] output, int offset) {
+        for (int i = 0; i < length; i++) output[offset + i] = (short) sample(Math.addExact(x, i), y, z);
+    }
+
     /** Worlds without a smaller known envelope may use the full integer coordinate grid. */
     default VoxelBounds bounds() {
         return VoxelBounds.INT_GRID;

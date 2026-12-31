@@ -51,6 +51,16 @@ public final class Chunk {
         return true;
     }
 
+    /** The column reader splits rows at chunk boundaries before calling this method. */
+    void copyRow(int x, int y, int z, int length, short[] output, int offset) {
+        if (blocks == null) {
+            java.util.Arrays.fill(output, offset, offset + length, (short) 0);
+            return;
+        }
+        int source = ChunkCoordinates.index(x, y, z);
+        for (int i = 0; i < length; i++) output[offset + i] = (short) Byte.toUnsignedInt(blocks[source + i]);
+    }
+
     Chunk copy() {
         Chunk copy = new Chunk(position);
         if (blocks != null) {
